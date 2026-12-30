@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Patch the installed pi-sandbox. Safe to run again.
+set -euo pipefail
+
+root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
+cd "$root"
+
+package="npm/node_modules/pi-sandbox"
+wanted="0.9.2"
+patch="patches/pi-sandbox-$wanted.patch"
+
+version="$(node -p 'require(process.argv[1]).version' "./$package/package.json")"
+if [ "$version" != "$wanted" ]; then
+  echo "apply-patches: found pi-sandbox $version, but the patch is for $wanted. Install $wanted, or review and update the patch." >&2
+  exit 1
+fi
+
+if ! git apply --reverse --check --directory="$package" "$patch" 2>/dev/null; then
+  git apply --directory="$package" "$patch"
+fi
+
+# The same test as when Pi starts, so a bad result shows now.
+if ! node --input-type=module -e '
+  const { patchedFilesIntact } = await import(process.argv[1]);
+  process.exit(patchedFilesIntact(process.argv[2]) ? 0 : 1);
+' "$root/extensions/safety/shell-check.ts" "$root"; then
+  echo "apply-patches: the patched pi-sandbox and the packages it uses are not the expected files. Delete npm/node_modules and run bin/setup again." >&2
+  exit 1
+fi

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Turn on the commit checks, then install Pi and the packages pinned in settings.json,
+# both from lockfiles.
+set -euo pipefail
+
+root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
+cd "$root"
+
+version="$(node --version 2>/dev/null)" || version=""
+if ! [[ "$version" =~ ^v([0-9]+)\.([0-9]+)\. ]] || ((BASH_REMATCH[1] < 22 || (BASH_REMATCH[1] == 22 && BASH_REMATCH[2] < 19))) || ! command -v npm >/dev/null; then
+  echo "setup: this needs Node 22.19 or later, with npm. Found: node ${version:-none}, npm $(command -v npm || echo none). Install both from https://nodejs.org, then run this again." >&2
+  exit 1
+fi
+
+# Check every commit for private data.
+git config core.hooksPath .githooks
+
+npm ci --ignore-scripts --no-audit --no-fund
+
+# Pi's packages, from their own lockfile. Like Pi, skip peer dependencies: it provides them.
+cd npm
+npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+
+cd ..
+bin/apply-patches
+
+# Only a warning: without a sandbox, Pi starts but refuses every command.
+echo
+if ! command -v bwrap >/dev/null || ! command -v socat >/dev/null; then
+  echo "setup: Pi is installed, but the sandbox needs more programs: sudo apt install bubblewrap socat ripgrep" >&2
+elif ! problem="$(bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc true 2>&1)"; then
+  echo "setup: Pi is installed, but this system does not let the sandbox start: $problem" >&2
+  echo "See docs/guide.md, \"If the sandbox does not start\"." >&2
+else
+  echo "Ready. In a project folder, run $root/bin/pi-next"
+fi

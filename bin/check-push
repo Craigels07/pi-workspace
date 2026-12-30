@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// Reject a push whose new commits hold private data: in files, also those that a later commit removes, in file names,
+// messages, authors, tags or branch names. Started by .githooks/pre-push. Never prints what it found.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { findPrivateData, git, gitPaths, holdsWord, privateLines, privateWords, wordList } from "../tests/support/privacy.ts";
+
+const words = privateWords();
+if (!words) {
+  console.error(`error: nothing was pushed, because there is no list of private words to check against.
+Make the file ${wordList.replace(process.env.HOME ?? "\0", "~")} with one word or name per line that must never be published. An empty file means that there are none.
+bin/setup turned this check on. To push without it: git config --unset core.hooksPath`);
+  process.exit(1);
+}
+
+const root = git(".", "rev-parse", "--show-toplevel").toString().trimEnd();
+const input = readFileSync(0, "utf8").split("\n").filter(Boolean).map((line) => line.split(" "));
+const isNothing = (id) => /^0+$/.test(id);
+const isHere = (id) => {
+  try {
+    execFileSync("git", ["cat-file", "-e", id], { cwd: root, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const found = new Set();
+// `name` only holds what may be printed.
+function check(name, text) {
+  if (holdsWord(words, text)) found.add(`${name}: private word`);
+  for (const kind of new Set(text.split("\n").flatMap(findPrivateData))) found.add(`${name}: ${kind}`);
+}
+const mayShow = (path) => !holdsWord(words, path) && findPrivateData(path).length === 0;
+
+const pushed = input.filter(([, id]) => !isNothing(id));
+for (const [local, id, remote] of pushed) {
+  check("the name of a branch or tag", `${local}\n${remote}`);
+  for (let tag = id; git(root, "cat-file", "-t", tag).toString().trim() === "tag"; ) {
+    const text = git(root, "cat-file", "tag", tag).toString();
+    check("the message of a tag", text);
+    tag = /^object (\w+)$/m.exec(text)[1];
+  }
+}
+
+// What the server has, as it says itself. The branches noted here as the server's could be made up, or out of date.
+const known = git(root, "ls-remote", process.argv[3]).toString().split("\n").filter(Boolean).map((line) => line.split("\t")[0]).filter(isHere);
+const range = [...pushed.map(([, id]) => id), "--not", ...known];
+const commits = pushed.length > 0 ? git(root, "rev-list", ...range).toString().split("\n").filter(Boolean) : [];
+for (const id of commits) {
+  const short = `commit ${id.slice(0, 10)}`;
+  check(`${short}, message or author`, git(root, "cat-file", "commit", id).toString());
+  // For a merge, only what differs from all its parents. The others' commits are checked themselves.
+  const names = gitPaths(root, "diff-tree", "-r", "-c", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", "--diff-filter=d", id);
+  for (const name of names) check(`${short}, the name of a file`, name);
+}
+
+// Every new file content once, wherever it is in these commits.
+const objects = commits.length > 0 ? git(root, "-c", "core.quotePath=false", "rev-list", "--objects", "--filter=object:type=blob", "--filter-provided-objects", ...range).toString().split("\n") : [];
+for (const line of objects.filter((line) => line.includes(" "))) {
+  const id = line.slice(0, line.indexOf(" "));
+  const path = line.slice(id.length + 1);
+  const content = git(root, "cat-file", "blob", id);
+  const kinds = [...(holdsWord(words, content) ? ["private word"] : []), ...privateLines(path, content).map((one) => `line ${one}`)];
+  if (kinds.length === 0) continue;
+  const commit = git(root, "log", "-1", "--format=%h", `--find-object=${id}`, "-m", ...range).toString().split("\n")[0];
+  for (const kind of kinds) found.add(`commit ${commit}, ${mayShow(path) ? path : "a file"}: ${kind}`);
+}
+
+if (found.size > 0) {
+  console.error(["error: nothing was pushed. Private data in:", ...found, "Change these commits first. A later commit does not remove it."].join("\n"));
+  process.exit(1);
+}

@@ -1,0 +1,46 @@
+This project is under the MIT licence, see LICENSE. These parts come from others.
+
+patches/pi-sandbox-0.9.2.patch
+  Changes pi-sandbox and contains lines of it. https://github.com/carderne/pi-sandbox
+  Its licence:
+
+    MIT License
+
+    Copyright (c) 2026 Chris Arderne
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+tests/support/lost-1.flac, lost-2.ogg, lost-3.flac
+  Short parts of LibriVox recordings, in the public domain. https://librivox.org
+
+tests/support/speech.ogg
+  Three seconds of a speech that is in the public domain: John F. Kennedy's
+  inaugural address.
+
+Not part of this repository, but downloaded by its scripts, each under its own licence:
+
+bin/setup
+  Pi, pi-sandbox, cc-safety-net, sherpa-onnx and the packages that they need, from npm.
+
+bin/setup-voice
+  The speech model NVIDIA Parakeet TDT 0.6b v2, by NVIDIA, under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). The files are the version that the
+  sherpa-onnx project converted to ONNX and made smaller (int8).
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+  https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8

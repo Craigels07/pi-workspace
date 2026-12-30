@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+// Reject staged files, or a commit message (--message <file>), that hold a word from a list kept outside the
+// repository. The privacy test looks for addresses and tokens in the files; for a message that is done here.
+// Prints file names only, never the words or the matching lines.
+import { readFileSync } from "node:fs";
+import { findPrivateData, git, gitPaths, holdsWord, privateWords } from "../tests/support/privacy.ts";
+
+const refuse = (text) => {
+  console.error(text);
+  process.exitCode = 1;
+};
+const message = process.argv[2] === "--message" ? process.argv[3] : undefined;
+const words = privateWords();
+
+if (message) {
+  // Without Git's own comment lines, which name the author and the files. bin/check-push reads the finished commit.
+  const [text] = readFileSync(message, "utf8").split(/^# -+ >8 -+$/m);
+  const own = text.replace(/^#.*/gm, "");
+  if (words && holdsWord(words, own)) refuse("private word found in the commit message");
+  for (const kind of new Set(own.split("\n").flatMap(findPrivateData))) refuse(`private data found in the commit message: ${kind}`);
+} else if (!words) {
+  console.error("warning: no private word list, so private words were not checked");
+} else {
+  const root = git(".", "rev-parse", "--show-toplevel").toString().trimEnd();
+  // Only what this commit adds or changes.
+  for (const file of gitPaths(root, "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=d")) {
+    const inName = holdsWord(words, file);
+    if (inName) refuse("private word found in the name of a staged file");
+    if (holdsWord(words, git(root, "cat-file", "blob", `:0:${file}`))) refuse(`private word found in: ${inName ? "that file" : file}`);
+  }
+}

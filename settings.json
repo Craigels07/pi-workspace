@@ -1,0 +1,22 @@
+{
+  "defaultProvider": "role",
+  "defaultModel": "main",
+  "enabledModels": [
+    "role/main",
+    "role/build",
+    "role/review",
+    "role/explore",
+    "role/strong",
+    "role/open"
+  ],
+  "npmCommand": [
+    "npm",
+    "--ignore-scripts"
+  ],
+  "shellCommandPrefix": "eval \"${PI_SAFETY_CHECK:-echo 'sandbox inactive: command refused' >&2; exit 97}\"",
+  "packages": [
+    "npm:pi-sandbox@0.9.2",
+    "npm:cc-safety-net@2.12.7"
+  ],
+  "lastChangelogVersion": "1.12.0"
+}

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# git skips pre-commit for a merge it commits itself, so run the same checks here.
+exec "$(dirname "$0")/pre-commit"

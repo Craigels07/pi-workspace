@@ -1,0 +1,9 @@
+{
+  "main": ["anthropic/claude-opus-5-6", "openai-codex/gpt-6.2-sol"],
+  "build": ["anthropic/claude-sonnet-5-6", "openai-codex/gpt-6.2-sol"],
+  "review": ["openai-codex/gpt-6.2-sol", "google/gemini-4-carbon", "anthropic/claude-opus-5-6"],
+  "explore": ["openai-codex/gpt-6-luna", "anthropic/claude-haiku-5-5"],
+  "strong": ["openai-codex/gpt-6.3-astra", "anthropic/claude-fable-5-2"],
+  "open": ["cloudflare-workers-ai/@cf/zai-org/glm-5.3", "cloudflare-workers-ai/@cf/qwen/qwen3.8-27b"],
+  "eu": []
+}

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Check every commit that is about to be pushed: merges and rebases can skip the other hooks.
+exec "$(git rev-parse --show-toplevel)/bin/check-push" "$1" "$2"

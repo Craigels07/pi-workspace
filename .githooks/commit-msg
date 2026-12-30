@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Refuse a commit message holding private data. A merge comes here too.
+exec "$(git rev-parse --show-toplevel)/bin/check-private-words" --message "$1"

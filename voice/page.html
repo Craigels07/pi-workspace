@@ -1,0 +1,1341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d0f15">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f4f9">
+<title>Pi live call</title>
+<style id="sheet" nonce="__NONCE__">
+  :root {
+    color-scheme: light dark;
+    --back: light-dark(#f2f4f9, #0d0f15); --raised: light-dark(#fff, #181b24); --line: light-dark(rgb(28 40 80 / .13), rgb(190 205 255 / .12));
+    --text: light-dark(#151924, #eef0f7); --dim: light-dark(#545d71, #99a2b8); --faint: light-dark(rgb(28 40 80 / .05), rgb(190 205 255 / .055));
+    --accent: light-dark(#2b5bcb, #8fb2ff); --on-accent: light-dark(#fff, #0d1730);
+    --red: #cc2229; --error: light-dark(#b3181d, #ff9a96);
+    --shadow: 0 1px 3px light-dark(rgb(28 40 80 / .08), transparent), 0 14px 40px light-dark(rgb(28 40 80 / .13), rgb(0 0 0 / .42));
+    --orb: 232px; --aura: light-dark(#7ea2f0, #4a6fd0); --glow: .22;
+  }
+  * { box-sizing: border-box; margin: 0; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  :is(main, #talk, #work):is(:hover, :focus-visible) { scrollbar-color: var(--line) transparent; }
+  [hidden], body:not([data-view=before]) .before, body:not([data-view=call]) .call, body:not([data-view=after]) .after { display: none !important; }
+  body { font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; background: var(--back); color: var(--text); height: 100dvh; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  h1, .word { font-family: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; font-weight: 600; letter-spacing: -.012em; line-height: 1.2; }
+  h2 { font-size: 15px; font-weight: 600; }
+  button, select { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; min-height: 44px; padding: 0 16px; }
+  button { cursor: pointer; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .dim { color: var(--dim); }
+
+  /* Red means one thing here: the screen is being sent. Errors use it only as text. */
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; min-height: 56px; width: 100%; max-width: 1280px; margin: 0 auto; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .sign { display: flex; align-items: center; gap: 8px; flex: none; font-size: 13px; line-height: 20px; font-weight: 600; padding: 5px 13px 5px 11px; border-radius: 99px; border: 1px solid var(--line); color: var(--dim); }
+  .sign::before { content: ""; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px; }
+  .sign.on { background: var(--red); border-color: var(--red); color: #fff; }
+  .sign.on::before { background: #fff; }
+
+  main { min-height: 0; width: 100%; max-width: 1280px; margin: 0 auto; padding: 0 16px 8px; display: grid; }
+  body[data-view=call] main { grid-template: "stage" auto "work" auto "talk" minmax(96px, 1fr) "screen" auto / minmax(0, 1fr); row-gap: 12px; overflow: auto; }
+  body[data-view=after] main { grid-template: "stage" auto "talk" minmax(96px, 1fr) / minmax(0, 1fr); row-gap: 20px; max-width: 720px; overflow: auto; }
+  body[data-view=before] main { max-width: 452px; align-content: center; overflow: auto; }
+
+  /* The orb and the word. A faint light in the colour of the state lies on the ground around it. */
+  body:not([data-view=before]) .stage { grid-area: stage; }
+  .stage { position: relative; display: grid; justify-items: center; align-content: start; text-align: center; }
+  body::before { content: ""; position: fixed; z-index: -1; pointer-events: none; width: 1100px; height: 860px; left: var(--middle, 50%); top: calc(56px + var(--orb) / 2); translate: -50% -50%; background: radial-gradient(closest-side, var(--aura), color-mix(in srgb, var(--aura) 62%, transparent) 25%, color-mix(in srgb, var(--aura) 26%, transparent) 52%, color-mix(in srgb, var(--aura) 7%, transparent) 78%, transparent); opacity: var(--glow); transition: opacity .35s; will-change: opacity; }
+  body:is([data-state=muted], [data-state=micoff], [data-state=ended]) { --glow: 0; }
+  body:is([data-state=standby], [data-state=ending]) { --glow: .07; }
+  body[data-state=speaking] { --aura: light-dark(#8f8cf5, #6a66dc); }
+  .orb { position: relative; width: var(--orb); height: var(--orb); margin: 0 0 calc(var(--orb) * -.05); will-change: transform; display: grid; place-items: center; pointer-events: none; }
+  .orb canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .orb svg { position: relative; width: 15%; height: 15%; opacity: 0; scale: .8; transition: opacity .25s, scale .25s; color: var(--dim); }
+  .orb:is([data-state=muted], [data-state=micoff], [data-state=standby], [data-state=ended]) svg { opacity: 1; scale: 1; }
+  .orb:is([data-state=muted], [data-state=standby]) svg { color: var(--text); }
+  .orb[data-state=micoff] svg { color: var(--error); }
+  .word { font-size: 26px; }
+  .said-by-page { min-height: 24px; max-width: 52ch; color: var(--dim); text-wrap: balance; }
+  .error { color: var(--error); font-weight: 600; }
+  #message:empty, #message:not(:empty) + #hint { display: none; }
+  #close { margin-top: 14px; border-radius: 99px; }
+
+  body[data-view=before] .stage { display: contents; }
+  body[data-view=before] :is(#talk, .word, #hint) { display: none; }
+  body[data-view=before] :is(.orb, #message) { justify-self: center; }
+  body[data-view=before] #message { order: 2; text-align: center; margin-top: 14px; }
+  .before { order: 1; display: grid; gap: 16px; }
+  .hello { text-align: center; display: grid; gap: 4px; }
+  h1 { font-size: 30px; overflow-wrap: anywhere; }
+  fieldset { border: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  legend, .label { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--dim); display: block; }
+  .choice { position: relative; display: grid; justify-items: center; gap: 8px; padding: 16px 12px 13px; background: transparent; border: 1px solid var(--line); border-radius: 16px; cursor: pointer; font-weight: 600; transition: background .2s, border-color .2s; }
+  .choice svg { width: 34px; height: 34px; stroke-width: 1.3; color: var(--dim); }
+  .choice input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .choice:has(:checked) { background: var(--raised); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), var(--shadow); }
+  .choice:has(:checked) svg { color: var(--accent); }
+  .choice:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+  #voice { width: 100%; }
+  #start { min-height: 54px; font-size: 17px; border-radius: 99px; background: var(--accent); color: var(--on-accent); border-color: transparent; box-shadow: var(--shadow); }
+
+  /* What was said: the newest words large, the owner on the right, older words small and fading out. */
+  #talk { grid-area: talk; min-height: 0; overflow: auto; --up: 0px; --down: 0px; mask-image: linear-gradient(transparent, #000 var(--up), #000 calc(100% - var(--down)), transparent); overflow-wrap: anywhere; border-radius: 8px; }
+  #talk.up { --up: 44px; }
+  #talk.down { --down: 40px; }
+  #lines { display: flex; flex-direction: column; gap: 10px; max-width: 660px; margin: 0 auto; padding: 4px 6px 10px; }
+  #lines p { text-wrap: pretty; font-size: 15px; line-height: 1.45; color: var(--dim); max-width: 84%; transition: font-size .3s, color .3s; }
+  #lines p[data-who=You] { align-self: flex-end; text-align: right; }
+  #lines b { display: block; font-size: 12px; font-weight: 600; color: var(--dim); }
+  #lines p:nth-last-child(n + 3) b { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  #lines p:nth-last-child(2) { font-size: 17px; color: var(--text); }
+  #lines p:last-child { font-size: 21px; line-height: 1.38; color: var(--text); max-width: 94%; }
+  #lines p[data-who=You]:nth-last-child(-n + 2) { color: color-mix(in srgb, var(--accent) 62%, var(--text)); }
+  #lines span { animation: appear .4s ease-out; }
+  @keyframes appear { from { opacity: 0; } }
+  #lines:empty::before { content: "What you and the voice say appears here, and also in your Pi session."; color: var(--dim); text-align: center; text-wrap: balance; max-width: 40ch; margin: 0 auto; }
+
+  /* What Pi is doing: a thread of steps, and only one line when there is nothing to tell. */
+  #work { grid-area: work; max-height: 190px; overflow: auto; overflow-wrap: anywhere; border-radius: 12px; }
+  .step { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0 10px; padding-bottom: 10px; animation: appear .3s ease-out; }
+  .step:last-child { padding-bottom: 2px; }
+  .step:not(.head):not(:last-child)::before { content: ""; position: absolute; left: 10.5px; top: 25px; bottom: -1px; width: 1px; background: var(--line); }
+  .mark { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); }
+  .mark::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .mark:has(svg:not([hidden]))::before { content: none; }
+  .mark svg { width: 14px; height: 14px; stroke-width: 2.4; }
+  #work[data-state=working] .now .mark { color: var(--accent); box-shadow: inset 0 0 0 1.5px; }
+  #work[data-state=done] .now .mark { background: var(--accent); color: var(--on-accent); }
+  #work:is([data-state=failed], [data-state=refused], [data-state=stopped]) .now .mark { box-shadow: inset 0 0 0 1.5px; }
+  .step.head .mark { visibility: hidden; }
+  #w-agents { margin-right: 8px; }
+  #agents { display: inline-flex; gap: 4px; vertical-align: -2px; }
+  #agents i { width: 14px; height: 14px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+  #w-request { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #work[data-state=idle] { text-align: center; color: var(--dim); }
+  #work[data-state=idle] .head h2 { display: none; }
+  #work[data-state=idle] .step { display: block; }
+  #work[data-state=idle] .mark { display: none; }
+  #work[data-state=waiting] { background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--accent), var(--shadow); padding: 12px 14px; border-radius: 16px; }
+  #work[data-state=waiting] .step { display: block; }
+  #work[data-state=waiting] .step::before, #work[data-state=waiting] .mark { display: none; }
+  #w-ask { background: var(--faint); border-radius: 10px; padding: 8px 12px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+
+  /* The picture that is sent. */
+  #screen { grid-area: screen; position: relative; display: grid; grid-template-columns: 112px 1fr; gap: 14px; align-items: center; }
+  #shot { position: relative; min-height: 0; padding: 0; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; border: 0; background: var(--faint); display: grid; place-items: center; color: var(--dim); box-shadow: inset 0 0 0 1px var(--line); }
+  #shot:disabled { opacity: 1; }
+  #shot canvas { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+  #shot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); }
+  #shot svg { position: relative; width: 24px; height: 24px; }
+  #screen[data-state=on] #shot::after { box-shadow: inset 0 0 0 2px var(--red); }
+  #screen[data-state=on] #shot svg, #screen[data-state=off] canvas { display: none; }
+  #screen[data-state=paused] canvas { filter: grayscale(1) blur(3px); opacity: .2; }
+  #screen[data-state=paused] #shot { color: var(--text); }
+  #shot[aria-expanded=true] { position: absolute; z-index: 3; right: 0; bottom: 0; width: min(760px, calc(100vw - 32px), calc((100dvh - 230px) * 16 / 9)); background: var(--raised); box-shadow: var(--shadow); }
+  #shot-note { font-size: 13px; }
+
+  /* One floating bar. The largest button is Mute, and End stands apart. */
+  footer { display: grid; grid-template: "bar bar" auto "facts details" auto / 1fr auto; gap: 8px 12px; padding: 4px 16px 12px; width: 100%; max-width: 1280px; margin: 0 auto; align-items: end; }
+  .facts { grid-area: facts; font-size: 13px; color: var(--dim); }
+  details { grid-area: details; position: relative; font-size: 13px; color: var(--dim); justify-self: end; }
+  summary { cursor: pointer; border-radius: 4px; list-style: none; }
+  .details { position: absolute; z-index: 4; bottom: calc(100% + 10px); right: 0; width: min(400px, calc(100vw - 32px)); background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .bar { grid-area: bar; justify-self: center; display: flex; align-items: center; gap: 2px; padding: 8px 10px 7px; border-radius: 30px; background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .bar button { display: grid; justify-items: center; align-items: center; grid-template-rows: 54px auto; gap: 3px; width: 88px; min-height: 0; padding: 0; border: 0; background: none; font-size: 12px; line-height: 16px; border-radius: 16px; white-space: nowrap; }
+  .round { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--faint); box-shadow: inset 0 0 0 1px var(--line); transition: background .2s, color .2s; }
+  button:hover:enabled .round { box-shadow: inset 0 0 0 1.5px var(--dim); }
+  #mute .round, .mute .round { width: 54px; height: 54px; background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  #mute svg, .mute svg { width: 24px; height: 24px; }
+  button[aria-pressed=true] .round { background: var(--text) !important; color: var(--back) !important; box-shadow: none; }
+  #stop { margin-left: 13px; position: relative; }
+  #stop::before { content: ""; position: absolute; left: -7px; top: 8px; bottom: 8px; width: 1px; background: var(--line); }
+  #stop .round, .end .round { background: none; box-shadow: inset 0 0 0 1.5px var(--dim); }
+  kbd { font: inherit; font-weight: 400; color: var(--dim); margin-left: 5px; }
+
+  @media (min-width: 760px) {
+    body[data-view=call] { --middle: calc(50% - 148px); }
+    .facts > span { display: block; }
+    .facts .dot { display: none; }
+    body[data-view=call] main { grid-template: "stage work" auto "talk work" minmax(0, 1fr) "talk screen" auto / minmax(0, 1fr) 264px; gap: 14px 32px; }
+    .top, footer, main { padding-left: 24px; padding-right: 24px; }
+    body[data-view=before] main { max-width: 524px; padding-left: 60px; padding-right: 60px; }
+    #talk.up { --up: 72px; }
+    #work { max-height: none; padding-top: 6px; }
+    #work h2 { font-size: 18px; }
+    #work[data-state=idle] { text-align: left; }
+    #work[data-state=idle] .head h2 { display: block; color: var(--text); }
+    #w-request { -webkit-line-clamp: 4; }
+    #work[data-state=waiting] { align-self: start; max-height: 100%; }
+    .step { padding-bottom: 14px; }
+    #screen { display: block; }
+    #shot-note { margin-top: 8px; }
+    #lines p { font-size: 16px; }
+    #lines p:nth-last-child(2) { font-size: 18px; }
+    #lines p:last-child { font-size: 25px; }
+    footer { grid-template: "facts bar details" auto / 1fr auto 1fr; padding-bottom: 18px; }
+    .bar button { width: 96px; }
+  }
+  @media (min-width: 1200px) {
+    :root { --orb: 340px; }
+    body[data-view=call] { --middle: calc(50% - 198px); }
+    body[data-view=before] { --orb: 280px; }
+    body { font-size: 16px; }
+    .word { font-size: 32px; }
+    body[data-view=call] main { grid-template-columns: minmax(0, 1fr) 340px; column-gap: 56px; }
+    #lines { max-width: 780px; }
+    #lines p:nth-last-child(2) { font-size: 20px; }
+    #lines p:last-child { font-size: 31px; line-height: 1.32; }
+  }
+  @media (min-width: 760px) and (max-width: 1199px) { body[data-view=before] { --orb: 200px; } }
+  @media (max-width: 759px) {
+    :root { --orb: 176px; }
+    body[data-view=before] { --orb: 216px; }
+    .word { font-size: 23px; }
+    .bar button { width: 84px; }
+    kbd { display: none; }
+    #work { position: relative; }
+    .step { padding-bottom: 6px; }
+    .step.agents { position: absolute; right: 0; top: 0; display: block; }
+    .step.agents::before, .step.agents .mark { display: none; }
+    #work[data-state=waiting] .step.agents { right: 14px; top: 12px; }
+    #work:not([data-state=working]) #w-request { -webkit-line-clamp: 1; }
+  }
+  /* A low window keeps the controls and scrolls the rest. */
+  @media (max-height: 660px) { :root { --orb: 150px; } .word { font-size: 22px; } .choice { padding: 10px; } .before { gap: 14px; } }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+
+  /* The small window that stays on top. */
+  body.small { --orb: 104px; --middle: 60px; padding: 12px; grid-template: "sign bar" auto "now bar" minmax(0, 1fr) / minmax(0, 1fr) auto; gap: 4px 10px; }
+  .small::before { width: 420px; height: 340px; top: 60%; }
+  .small .sign { justify-self: start; padding: 4px 11px 4px 9px; font-size: 12.5px; }
+  .small .now { grid-area: now; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; align-items: center; }
+  .small .orb { margin: 0 0 0 -12px; }
+  .small .word { font-size: 20px; }
+  .small .hint { font-size: 13px; line-height: 1.35; }
+  .small .bar { flex-direction: column; justify-content: center; gap: 8px; padding: 0; background: none; border: 0; box-shadow: none; }
+  .small .bar button { width: 58px; grid-template-rows: 50px auto; }
+  .small .bar .round { width: 48px; height: 48px; }
+</style>
+</head>
+<body data-view="before">
+<svg id="icons" hidden>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-micoff" viewBox="0 0 24 24"><path d="M9 9v2a3 3 0 0 0 5 2.2M15 10.5V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.5 5.4M19 11a7 7 0 0 1-.7 3M12 18v3M4 4l16 16"/></symbol>
+  <symbol id="i-voice" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.3 4.3 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><path stroke-width="4" d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"/></symbol>
+  <symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9.5h18"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
+  <symbol id="i-small" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="15" rx="2"/><rect x="12" y="11.5" width="6" height="4.5" fill="currentColor"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M12 7v6M12 17h.01"/><circle cx="12" cy="12" r="9"/></symbol>
+  <symbol id="i-end" viewBox="0 0 24 24"><path transform="rotate(135 12 12)" d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+</svg>
+
+<header class="top">
+  <span class="name">Pi live call<span class="dim"> · <span id="project">Pi</span></span></span>
+  <span id="sign" class="sign" role="status">Your screen is not being sent</span>
+</header>
+
+<main>
+  <section class="stage">
+    <div id="orb" class="orb" aria-hidden="true"><canvas></canvas><svg><use/></svg></div>
+    <p id="s-status" class="word">Not connected</p>
+    <p id="message" class="said-by-page" role="alert"></p>
+    <p id="hint" class="said-by-page"></p>
+    <button id="close" class="after">Close this window</button>
+  </section>
+  <div class="before">
+    <div class="hello"><h1 id="where">Pi</h1><p class="dim">Talk to Pi and show it your screen</p></div>
+    <fieldset>
+      <legend>What to share</legend>
+      <label class="choice"><input type="radio" name="surface" value="monitor" checked><svg><use href="#i-screen"/></svg>Whole screen</label>
+      <label class="choice"><input type="radio" name="surface" value="window"><svg><use href="#i-window"/></svg>One window</label>
+    </fieldset>
+    <label><span class="label">Voice</span><select id="voice"><option value="marin">Marin (default)</option><option value="cedar">Cedar</option><option value="gleam">Gleam, American woman</option><option value="meridian">Meridian, American man</option><option value="halo">Halo, British woman</option><option value="vesper">Vesper, British man</option></select></label>
+    <button id="start">Start</button>
+  </div>
+  <section id="work" class="call" data-state="idle" tabindex="0" aria-label="What Pi is doing">
+    <div class="step head"><span class="mark"></span><h2 id="w-state" role="status"></h2></div>
+    <div class="step"><span class="mark"></span><p id="w-where"></p></div>
+    <div class="step"><span class="mark"></span><p id="w-ask"></p></div>
+    <div class="step"><span class="mark"></span><p id="w-request" class="dim"></p></div>
+    <div class="step agents"><span class="mark"></span><p><span id="w-agents"></span><span id="agents" aria-hidden="true"></span></p></div>
+    <div class="step now"><span class="mark"><svg hidden><use/></svg></span><p id="w-news"></p></div>
+  </section>
+  <section id="talk" tabindex="0" aria-label="What was said, also in your Pi session"><div id="lines"></div></section>
+  <section id="screen" class="call" data-state="off" aria-label="What is shared">
+    <button id="shot" aria-expanded="false" aria-label="The picture that is sent. Click for a larger or smaller one"><canvas id="preview" width="16" height="9"></canvas><svg><use/></svg></button>
+    <p id="shot-note" class="dim"></p>
+  </section>
+</main>
+
+<footer>
+  <div class="facts"><span class="call"><span id="s-time">0:00</span> · <span id="s-cost">$0.00</span> this call<span class="dot"> · </span></span><span><span id="s-total">$0.00</span> today</span></div>
+  <div class="bar call">
+    <button id="mute" disabled aria-pressed="false"><span class="round"><svg><use/></svg></span><span><span class="label-text">Mute</span><kbd>M</kbd></span></button>
+    <button id="pause" disabled aria-pressed="false"><span class="round"><svg><use/></svg></span><span><span class="label-text">Pause screen</span><kbd>P</kbd></span></button>
+    <button id="small" hidden><span class="round"><svg><use href="#i-small"/></svg></span><span>Small window</span></button>
+    <button id="stop" disabled><span class="round"><svg><use href="#i-end"/></svg></span><span>End</span></button>
+  </div>
+  <details class="call"><summary>Details</summary><div class="details"><p id="s-tech">Not connected yet.</p><p>Screen images sent: <span id="s-fps">0.0 a second</span></p><p>All costs are estimates.</p></div></details>
+</footer>
+<audio id="audio" autoplay></audio>
+
+<template id="small-view">
+  <p class="sign"></p>
+  <div class="now">
+    <div class="orb" aria-hidden="true"><canvas></canvas><svg><use/></svg></div>
+    <div><p class="word"></p><p class="hint dim"></p></div>
+  </div>
+  <div class="bar">
+    <button class="mute"><span class="round"><svg><use/></svg></span><span class="label-text"></span></button>
+    <button class="end"><span class="round"><svg><use href="#i-end"/></svg></span><span>End</span></button>
+  </div>
+</template>
+
+<script nonce="__NONCE__">
+'use strict';
+const TOKEN = '__TOKEN__';
+const $ = (id) => document.getElementById(id);
+const FPS = 2;
+const LOUD = 0.012; // sound level that counts as speech, 0 to 1
+let call = null; // everything that belongs to the running call
+let bridge = null; // last status from the bridge
+let lastBridgeReply = performance.now(); // not the clock, which can be set
+let over = false; // voice has ended, and this window is no longer needed
+
+// ---------- Worker: steady timer and steady screen images ----------
+// Timers in a worker keep running when the window is covered. The worker keeps the newest
+// screen image and writes it to the outgoing track twice a second, changed or not.
+function workerCode() {
+  let canvas, context, writer, reader, have = false, sending = false, fresh = 0, written = 0, busy = false;
+  let preview = 0, previewed = -1; // the width of the window's copy, and which screen image it shows
+  const LIMIT = [1280, 720];
+  setInterval(() => postMessage({ tick: true }), 50);
+  setInterval(async () => {
+    if (!writer || !have || !sending || busy) return;
+    busy = true;
+    const frame = new VideoFrame(canvas, { timestamp: Math.round(performance.now() * 1000) });
+    // The window shows a copy of the image that goes out, never of one that does not.
+    const copy = preview && fresh !== previewed ? frame.clone() : undefined;
+    const newest = fresh;
+    try {
+      await writer.write(frame);
+      written++;
+      if (copy) {
+        const width = Math.min(preview, copy.displayWidth);
+        const image = await createImageBitmap(copy, { resizeWidth: width, resizeHeight: Math.max(1, Math.round((width * copy.displayHeight) / copy.displayWidth)), resizeQuality: 'medium' });
+        previewed = newest;
+        postMessage({ preview: image }, [image]);
+      }
+    } catch {
+      frame.close();
+    }
+    copy?.close();
+    busy = false;
+    postMessage({ written, fresh });
+  }, 500);
+  async function read(source) {
+    for (;;) {
+      const { value, done } = await source.read().catch(() => ({ done: true }));
+      if (done || source !== reader) return void value?.close();
+      const scale = Math.min(1, LIMIT[0] / value.displayWidth, LIMIT[1] / value.displayHeight);
+      const width = Math.max(2, Math.floor((value.displayWidth * scale) / 2) * 2);
+      const height = Math.max(2, Math.floor((value.displayHeight * scale) / 2) * 2);
+      if (!canvas) {
+        canvas = new OffscreenCanvas(width, height);
+        context = canvas.getContext('2d', { alpha: false });
+      }
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      context.drawImage(value, 0, 0, width, height);
+      value.close();
+      have = true;
+      fresh++;
+    }
+  }
+  onmessage = async ({ data }) => {
+    if (data.writable) {
+      writer = data.writable.getWriter();
+      written = fresh = 0;
+    }
+    if (data.readable) {
+      reader?.cancel().catch(() => {});
+      have = false;
+      reader = data.readable.getReader();
+      read(reader);
+    }
+    if ('sending' in data) sending = data.sending;
+    if ('preview' in data) { preview = data.preview; previewed = -1; }
+    // The newest screen image as a file, for a request about the screen.
+    if (data.picture) {
+      const image = have && sending ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 }).catch(() => null) : null;
+      postMessage({ picture: image, want: data.picture });
+    }
+    if (data.end) {
+      reader?.cancel().catch(() => {});
+      writer?.close().catch(() => {});
+      reader = writer = canvas = null;
+      have = sending = false;
+    }
+  };
+}
+const worker = new Worker(URL.createObjectURL(new Blob([`(${workerCode})()`], { type: 'text/javascript' })));
+let lastSecond = 0;
+worker.onmessage = ({ data }) => {
+  if (data.written !== undefined && call) {
+    call.fresh = data.fresh;
+    call.written = data.written;
+    return;
+  }
+  if (data.preview) {
+    if (isSending()) showPreview(data.preview);
+    data.preview.close();
+    return;
+  }
+  if (data.picture) {
+    // Only when the bridge asked for it, and only while the screen is shared.
+    if (call?.sharing && !call.paused) sendPicture(data.want, data.picture);
+    return;
+  }
+  if (!data.tick) return;
+  measureSound();
+  moveOrb();
+  playSound();
+  if (call?.pinging && performance.now() >= call.pingEnds) endSound(call);
+  const now = performance.now();
+  if (now - lastSecond >= 1000) {
+    lastSecond = now;
+    everySecond();
+  }
+};
+
+// ---------- Bridge ----------
+async function sendPicture(want, picture) {
+  await fetch(`/page/frame?want=${want}`, { method: 'POST', headers: { 'X-Voice-Token': TOKEN }, body: picture }).catch(() => {});
+}
+
+async function api(path, body = {}, { keepalive = false, timeout } = {}) {
+  const response = await fetch(path, {
+    method: 'POST',
+    keepalive,
+    signal: timeout && AbortSignal.timeout(timeout),
+    headers: { 'Content-Type': 'application/json', 'X-Voice-Token': TOKEN },
+    body: JSON.stringify(body),
+  });
+  const value = await response.json();
+  if (!response.ok) throw Object.assign(new Error(value.error), { answered: true });
+  return value;
+}
+
+async function everySecond() {
+  heartbeat(); // not awaited: the bridge holds its answer until something changes
+  await readStats();
+  draw();
+}
+
+let beating = false;
+async function heartbeat() {
+  if (beating || over) return;
+  beating = true;
+  const before = changes;
+  try {
+    const c = call;
+    const sharing = Boolean(c?.id && c.sharing);
+    bridge = await api('/page/beat', { callId: c?.id, closed: c?.closed, speaking: speaking(), sharing, surface: c?.surface }, { timeout: 4000 });
+    lastBridgeReply = performance.now();
+  } catch {
+    // Judged by lastBridgeReply below.
+  }
+  beating = false;
+  if (performance.now() - lastBridgeReply > 6000) {
+    finish('The bridge does not answer. The live call was ended from this window.', true);
+    closeFromPage();
+    return;
+  }
+  if (bridge?.over && !call) finish(bridge.call?.reason);
+  if (!call) return;
+  // An answer from before a click must not undo the click.
+  if (before === changes) obey(bridge);
+  const state = bridge?.call;
+  if (!call.id || state?.id !== call.id) return;
+  if (state.askPage) sendClose();
+  if (state.state === 'ending') quiet();
+  if (state.state === 'ended') {
+    message(state.reason);
+    cleanup();
+    if (bridge.over) finish(state.reason);
+  }
+}
+
+// Mute and pause can come from this window or from the Herdr panel. The bridge decides, both follow.
+let picturesAsked = 0;
+function obey(state) {
+  const c = call;
+  if (!state || !c?.id || c.quiet) return;
+  c.muted = state.muted;
+  setMicrophone(c);
+  if (state.sounds > soundsHeard) {
+    soundsHeard = state.sounds;
+    c.soundDue = performance.now();
+  }
+  if (c.sharing && c.paused !== state.screenPaused) {
+    c.paused = state.screenPaused;
+    worker.postMessage({ sending: !c.paused });
+    c.video.sender.replaceTrack(c.paused ? null : c.generator).catch(() => message('The screen could not be changed.'));
+  }
+  if (state.frameWanted > picturesAsked) {
+    picturesAsked = state.frameWanted;
+    worker.postMessage({ picture: state.frameWanted });
+  }
+  draw();
+}
+
+function setMicrophone(c) {
+  c.mic.getAudioTracks()[0].enabled = !c.muted && !c.pinging && !c.quiet;
+}
+
+// ---------- The sound for news in standby ----------
+let soundsHeard = 0;
+
+// Two soft notes, 0.4 seconds.
+function ping(context) {
+  const start = context.currentTime;
+  const volume = context.createGain();
+  volume.gain.setValueAtTime(0, start);
+  volume.gain.linearRampToValueAtTime(0.07, start + 0.02);
+  volume.gain.linearRampToValueAtTime(0, start + 0.4);
+  volume.connect(context.destination);
+  for (const [hertz, from, to] of [[587, 0, 0.15], [784, 0.15, 0.4]]) {
+    const note = context.createOscillator();
+    note.frequency.value = hertz;
+    note.connect(volume);
+    note.start(start + from);
+    note.stop(start + to);
+  }
+  return volume;
+}
+
+// The microphone is off until the sound has left the room, so that it cannot count as speech and wake the session.
+function playSound() {
+  const c = call;
+  if (!c?.soundDue) return;
+  if (!c.standby || c.muted || c.quiet || speaking() || c.sound.state !== 'running') return void (c.soundDue = 0);
+  // Somebody may be talking: wait a little. If it was speech, the session wakes and no sound is needed.
+  const now = performance.now();
+  if (now - c.micMeter.lastLoud < 500 && now - c.soundDue < 3000) return;
+  c.soundDue = 0;
+  c.pinging = true;
+  c.ping = null;
+  c.pingEnds = now + 650 + Math.min(c.sound.outputLatency || 0, 0.5) * 1000;
+  setMicrophone(c);
+  try {
+    c.ping = ping(c.sound);
+  } catch {
+    endSound(c); // no sound is better than no microphone
+  }
+}
+function endSound(c) {
+  if (!c.pinging) return;
+  c.ping?.disconnect();
+  c.pinging = false;
+  setMicrophone(c);
+}
+
+// Voice is over. Say how it ended. Close the window if the owner or Pi ended it, otherwise leave it.
+let lastCall; // the id of the newest call that was connected
+function finish(reason, error) {
+  if (over) return;
+  over = true;
+  const done = bridge?.call;
+  const cost = done?.id && done.id === lastCall ? ` It took ${length(done.seconds)} and cost about ${money(done.usd)}.` : '';
+  const closes = /^(You |The Pi session)/.test(reason ?? '');
+  message(`${reason || 'The live call has ended.'}${cost} To start again, type /live in Pi.`, error);
+  put('hint', '');
+  if (closes) put('close', 'Close this window (closes by itself)');
+  buttons();
+  draw();
+  if (closes) setTimeout(() => window.close(), 10_000);
+  setTimeout(() => small?.close(), 5000); // long enough to read that the call is over
+}
+$('close').onclick = () => window.close();
+
+// ---------- Call ----------
+class Stopped extends Error {}
+
+$('start').onclick = async () => {
+  const c = (call = { startedAt: Date.now(), sharing: false, paused: false, sentSamples: [] });
+  const still = () => { if (call !== c) throw new Stopped(); };
+  message('Choose what to share when Edge asks, then allow the microphone.');
+  buttons();
+  try {
+    if (!window.MediaStreamTrackProcessor || !window.MediaStreamTrackGenerator) throw new Error('This browser cannot send steady screen images. Use Microsoft Edge.');
+    const h264 = RTCRtpSender.getCapabilities('video').codecs.filter((codec) => codec.mimeType === 'video/H264');
+    if (!h264.length) throw new Error('This browser has no H.264 video, which OpenAI requires.');
+
+    c.generator = new MediaStreamTrackGenerator({ kind: 'video' });
+    c.generator.contentHint = 'detail'; // sharp text matters more than smooth motion
+    worker.postMessage({ writable: c.generator.writable }, [c.generator.writable]);
+    await shareScreen(c);
+    still();
+    c.mic = await openMicrophone();
+    if (call !== c) { stopTracks(c.mic); throw new Stopped(); }
+    c.mic.getAudioTracks()[0].onended = () => { if (call === c) message('The microphone stopped. Press End, then type /live in Pi again.', true); };
+
+    const pc = (c.pc = new RTCPeerConnection());
+    pc.ontrack = ({ track }) => {
+      const stream = new MediaStream([track]);
+      $('audio').srcObject = stream;
+      $('audio').play().catch(() => message('Edge blocked the sound. Click anywhere in this window.', true));
+      c.outMeter = meter(c, stream);
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') { c.connected = true; lastCall = c.id; message(''); }
+      if (pc.connectionState === 'failed' && call === c) end('connection');
+      draw();
+    };
+    c.sound = new AudioContext();
+    c.micMeter = meter(c, c.mic);
+    c.mic.getAudioTracks().forEach((track) => pc.addTrack(track, c.mic));
+    c.video = pc.addTransceiver(c.generator, { direction: 'sendonly', sendEncodings: [{ maxBitrate: 2_500_000, maxFramerate: 5 }] });
+    c.video.setCodecPreferences(h264);
+    c.events = pc.createDataChannel('oai-events');
+    c.events.onmessage = ({ data }) => { if (call === c) onEvent(c, JSON.parse(data)); };
+
+    await pc.setLocalDescription(await pc.createOffer());
+    await gathered(pc);
+    still();
+    message('Connecting to OpenAI.');
+    c.asked = true;
+    const answer = await api('/page/start', { sdp: pc.localDescription.sdp, voice: $('voice').value });
+    c.id = answer.callId;
+    still();
+    await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+    if (c.video.currentDirection !== 'sendonly') return end('video');
+    buttons();
+    setTimeout(() => { if (call === c && !c.connected) end('connection'); }, 20_000);
+  } catch (error) {
+    if (error instanceof Stopped || call !== c) return;
+    message(error.name === 'NotAllowedError' ? 'Sharing or the microphone was not allowed, so no call was started.' : error.message, true);
+    // The request went out and the bridge did not say how it ended: make sure nothing keeps running at OpenAI.
+    if (c.asked && !error.answered) api('/page/stop', { callId: c.id, reason: 'connection' }).catch(() => {});
+    cleanup();
+  }
+};
+
+async function shareScreen(c) {
+  const surface = document.querySelector('input[name=surface]:checked').value;
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: { displaySurface: surface, width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 5 } },
+    audio: false,
+    monitorTypeSurfaces: surface === 'monitor' ? 'include' : 'exclude',
+    selfBrowserSurface: 'exclude',
+    surfaceSwitching: 'exclude',
+  });
+  if (call !== c) { stopTracks(stream); throw new Stopped(); }
+  const track = stream.getVideoTracks()[0];
+  c.screen = stream;
+  c.surface = track.getSettings().displaySurface;
+  const { readable } = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 });
+  worker.postMessage({ readable, sending: true }, [readable]);
+  c.sharing = true;
+  c.paused = false;
+  track.onended = () => {
+    if (call !== c || c.screen !== stream) return;
+    c.sharing = false;
+    worker.postMessage({ sending: false });
+    c.video?.sender.replaceTrack(null);
+    message('Edge stopped sharing the screen. The live call goes on.');
+    draw();
+  };
+  draw();
+}
+
+async function openMicrophone() {
+  const audio = { noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: { ...audio, echoCancellation: { exact: 'all' } } });
+  } catch (error) {
+    if (error.name !== 'OverconstrainedError' && error.name !== 'TypeError') throw error;
+    return navigator.mediaDevices.getUserMedia({ audio: { ...audio, echoCancellation: true } });
+  }
+}
+
+function gathered(pc) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('The connection could not be prepared.')), 10_000);
+    pc.onicegatheringstatechange = () => {
+      if (pc.iceGatheringState !== 'complete') return;
+      clearTimeout(timer);
+      resolve();
+    };
+    pc.onicegatheringstatechange();
+  });
+}
+
+function onEvent(c, event) {
+  const type = event.type;
+  if (type === 'session.paused') { c.standby = true; c.pausedAt = Date.now(); }
+  if (type === 'session.started') c.started = true;
+  if (type === 'session.resumed') { c.standby = false; c.awake = true; c.resumedAt = Date.now(); endSound(c); }
+  if (type === 'session.input_transcript.delta') say('You', event.delta);
+  if (type === 'session.output_transcript.delta') say('Voice', event.delta);
+  if (type === 'error') message(`OpenAI reported a problem: ${event.error?.code ?? event.error?.type ?? 'unknown'}`, true);
+  if (type === 'session.closed') { c.closed = { reason: event.reason, usage: event.usage }; heartbeat(); }
+  draw();
+}
+
+const stopTracks = (stream) => stream?.getTracks().forEach((track) => track.stop());
+
+function sendClose() {
+  if (call?.events?.readyState === 'open' && !call.closeSent) {
+    call.closeSent = true;
+    call.events.send(JSON.stringify({ type: 'session.close', event_id: 'page_close' }));
+  }
+}
+
+// Stop sending sound and screen at once, but keep the connection for the final events.
+function quiet() {
+  if (!call || call.quiet) return;
+  call.quiet = true;
+  call.mic?.getTracks().forEach((track) => { track.enabled = false; });
+  call.video?.sender.replaceTrack(null).catch(() => {});
+  worker.postMessage({ end: true });
+  stopTracks(call.screen);
+  call.sharing = false;
+  draw();
+}
+
+async function end(reason) {
+  const c = call;
+  if (!c) return;
+  if (!c.asked) { message('Stopped before a call was started.'); return cleanup(); }
+  message('Ending the call.');
+  quiet();
+  buttons();
+  try {
+    bridge = await api('/page/stop', { callId: c.id, reason });
+    if (call === c) cleanup();
+    if (bridge.over) finish(bridge.call?.reason);
+  } catch {
+    if (call === c) closeFromPage();
+  }
+}
+
+// Used when the bridge is gone: close over the page's own connection.
+function closeFromPage() {
+  const c = call;
+  if (!c || c.leaving) return;
+  c.leaving = true;
+  sendClose();
+  quiet();
+  setTimeout(() => { if (call === c) cleanup(); }, 2000);
+}
+
+function cleanup() {
+  const c = call;
+  call = null;
+  worker.postMessage({ end: true });
+  stopTracks(c?.screen);
+  stopTracks(c?.mic);
+  c?.generator?.stop();
+  c?.events?.close();
+  c?.pc?.close();
+  c?.sound?.close();
+  $('audio').srcObject = null;
+  buttons();
+  draw();
+}
+
+$('stop').onclick = () => end('user');
+$('mute').onclick = async () => {
+  if (!call?.id || call.quiet) return;
+  const on = !call.muted;
+  if (on) { call.muted = true; setMicrophone(call); } // at once, whatever the bridge says
+  await change('/page/mute', { on });
+};
+$('pause').onclick = async () => {
+  const c = call;
+  if (!c?.id) return;
+  $('pause').disabled = true;
+  try {
+    const again = !c.sharing;
+    if (again) {
+      await shareScreen(c);
+      await c.video.sender.replaceTrack(c.generator);
+    } else if (!c.paused) {
+      await c.video.sender.replaceTrack(null); // at once, whatever the bridge says
+      worker.postMessage({ sending: false });
+      c.paused = true;
+      await change('/page/screen', { paused: true });
+      return;
+    }
+    await change('/page/screen', { paused: false });
+    message('');
+  } catch (error) {
+    if (call === c) message(error.name === 'NotAllowedError' ? 'The screen is still not shared.' : 'The screen could not be changed.');
+  } finally {
+    buttons();
+    draw();
+  }
+};
+let changes = 0;
+async function change(path, body) {
+  changes++;
+  try {
+    bridge = await api(path, body);
+    changes++;
+    obey(bridge);
+  } catch {
+    changes++;
+    message('The bridge did not answer.', true);
+  }
+  draw();
+}
+// M and P, while a call window has the focus and nobody types.
+function keys(event) {
+  if (event.repeat || event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (event.target.closest?.('input, select, textarea, [contenteditable]')) return;
+  const button = { m: $('mute'), p: $('pause') }[event.key.toLowerCase()];
+  if (!button || button.disabled) return;
+  event.preventDefault();
+  button.click();
+}
+addEventListener('keydown', keys);
+addEventListener('pagehide', () => {
+  if (over) return;
+  sendClose();
+  api('/page/stop', { callId: call?.id, reason: 'window' }, { keepalive: true }).catch(() => {});
+});
+addEventListener('click', () => { if (call?.pc && $('audio').paused) $('audio').play().catch(() => {}); });
+
+// ---------- Sound levels ----------
+function meter(c, stream) {
+  const node = c.sound.createAnalyser();
+  node.fftSize = 2048;
+  c.sound.createMediaStreamSource(stream).connect(node);
+  return { node, data: new Float32Array(node.fftSize), lastLoud: -Infinity, loudSince: 0 };
+}
+function listen(m, now) {
+  if (!m) return;
+  m.node.getFloatTimeDomainData(m.data);
+  let sum = 0;
+  for (const v of m.data) sum += v * v;
+  m.level = Math.sqrt(sum / m.data.length);
+  if (m.level > LOUD) {
+    if (now - m.lastLoud > 400) m.loudSince = now;
+    m.lastLoud = now;
+  }
+}
+function measureSound() {
+  if (!call) return;
+  const now = performance.now();
+  listen(call.micMeter, now);
+  listen(call.outMeter, now);
+}
+const speaking = () => Boolean(call?.outMeter && performance.now() - call.outMeter.lastLoud < 500);
+
+// ---------- What is shown ----------
+// Text from OpenAI, Pi and the screen's name only ever goes in as text.
+function put(id, value) { if ($(id).textContent !== value) $(id).textContent = value; }
+let noticed;
+function message(text, error = false) {
+  $('message').textContent = text ?? '';
+  $('message').classList.toggle('error', error);
+  clearTimeout(noticed);
+  // A notice makes room for the usual line again. An error stays.
+  if (text && !error && call?.connected && !call.quiet) noticed = setTimeout(() => put('message', ''), 12_000);
+}
+const icon = (inside, name) => inside.querySelector('use').setAttribute('href', `#i-${name}`);
+
+// What the call does right now: a name for the drawing, the word, and a line below it.
+function look() {
+  const c = call;
+  const pi = bridge?.pi;
+  const muted = Boolean(c?.muted) && !c.quiet;
+  if (!c) return over ? ['ended', 'Call ended', ''] : ['off', 'Not connected', ''];
+  if (c.quiet) return ['ending', 'Ending', ''];
+  if (!c.connected) return ['connecting', 'Connecting', ''];
+  if (speaking()) return ['speaking', 'Speaking', muted ? 'Your microphone is muted.' : 'You can interrupt at any time.'];
+  if (muted) return ['muted', 'Muted', 'Nobody hears you. Unmute to talk.'];
+  const track = c.mic.getAudioTracks()[0];
+  const on = track.enabled && track.readyState === 'live' && !track.muted;
+  if (!on && !c.pinging) return ['micoff', 'Microphone is off', 'Check the microphone in Windows.'];
+  const wake = pi?.unheard ? 'Pi has finished. Say something to hear it.' : 'Say something to go on.';
+  if (c.standby) return ['standby', 'Standby', wake];
+  if (!c.awake) return ['ready', 'Ready, say hello', 'Ask for something, or about your screen.'];
+  if (pi?.state === 'working' && pi.open && performance.now() - c.micMeter.lastLoud > 1000) return ['thinking', 'Thinking', 'Pi is working on it. You can keep talking.'];
+  return ['listening', 'Listening', 'Just talk.'];
+}
+
+// ---------- The orb ----------
+// One soft shape for all states. Each state is a set of numbers, and the orb flows from one set to the next.
+// size: of the shape. light: inside it. colour: 0 for the owner's side of the blue, 1 for the voice's. grey: no colour.
+// apart: how far the inner lights stand from the middle. pace: of their movement. rings: around it, for the voice.
+const looks = {
+  off: { size: 0.9, light: 0.72, colour: 0.45, grey: 0, apart: 0.42, pace: 0, rings: 0 },
+  connecting: { size: 0.78, light: 0.5, colour: 0.4, grey: 0, apart: 0.6, pace: 1.5, rings: 0 },
+  listening: { size: 0.92, light: 0.78, colour: 0, grey: 0, apart: 0.4, pace: 0.35, rings: 0 },
+  thinking: { size: 0.88, light: 0.8, colour: 0.6, grey: 0, apart: 0.62, pace: 1.6, rings: 0 },
+  speaking: { size: 0.98, light: 0.86, colour: 1, grey: 0, apart: 0.3, pace: 0.8, rings: 1 },
+  standby: { size: 0.72, light: 0.16, colour: 0.3, grey: 0.62, apart: 0.3, pace: 0.16, rings: 0 },
+  muted: { size: 0.74, light: 0, colour: 0.4, grey: 1, apart: 0, pace: 0, rings: 0 },
+  ended: { size: 0.66, light: 0, colour: 0.4, grey: 0.8, apart: 0, pace: 0, rings: 0 },
+};
+Object.assign(looks, { ready: looks.listening, micoff: looks.muted, ending: looks.standby });
+let shownState = '';
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const orb = {
+  now: { ...looks.off }, state: 'off',
+  level: 0, drawn: 0, // the sound now and in the last image, 0 to 1
+  owner: 0, voice: 0, // the same, but gliding
+  turn: 1.2, last: 0, frames: 0, timer: 0, plan: 0, settings: '', canvas: null,
+};
+
+const soundLevel = (m) => ((m?.level ?? 0) < LOUD / 2 ? 0 : Math.min(1, Math.sqrt(m.level) * 1.7));
+function moveOrb() {
+  // Windows' settings can change at any time. Compared here and not awaited as an event: Edge sends none to a page
+  // that has read the new value first, and the orb would stand still until the next sound.
+  const settings = `${calm.matches} ${dark.matches}`;
+  if (settings !== orb.settings) {
+    orb.settings = settings;
+    repaintOrb();
+  }
+  const [state] = look();
+  if (state !== shownState) draw(); // at once, not with the next second
+  const m = state === 'speaking' ? call.outMeter : ['listening', 'ready'].includes(state) ? call.micMeter : null;
+  const before = orb.level;
+  orb.level = soundLevel(m);
+  if (calm.matches) {
+    // Nothing moves: only the light has four steps for the level, at most four times a second.
+    orb.level = Math.ceil(orb.level * 4) / 4;
+    if (orb.level !== orb.drawn && performance.now() - orb.last > 250) paintOrb();
+  } else if (orb.level && !before) nextFrame();
+}
+
+// The window that can be seen, if there is one.
+const seenWindow = () => (!document.hidden ? window : small && !small.document.hidden ? small : null);
+// Images a second: 24 while something sounds or changes, few otherwise, none at rest or out of sight.
+function pace() {
+  const { now, state } = orb;
+  const to = looks[state];
+  const flows = Object.keys(to).some((name) => Math.abs(to[name] - now[name]) > 0.004);
+  if (flows || orb.level || orb.owner > 0.01 || orb.voice > 0.01) return 24;
+  if (!to.pace) return 0;
+  return state === 'standby' ? 2 : state === 'thinking' || state === 'connecting' ? 12 : 5;
+}
+// Always one frame at a time: a new plan takes the place of the old one.
+function nextFrame() {
+  clearTimeout(orb.timer);
+  const plan = ++orb.plan;
+  const rate = calm.matches ? 0 : pace();
+  if (!rate || !seenWindow()) return;
+  orb.timer = setTimeout(() => {
+    seenWindow()?.requestAnimationFrame(() => {
+      if (plan !== orb.plan) return;
+      paintOrb();
+      nextFrame();
+    });
+  }, Math.max(0, orb.last + 1000 / rate - performance.now() - 2));
+}
+function setOrb(state) {
+  if (state === orb.state && orb.frames) return;
+  orb.state = state;
+  if (calm.matches) paintOrb();
+  else nextFrame();
+}
+function repaintOrb() { if (seenWindow()) { paintOrb(); nextFrame(); } }
+document.addEventListener('visibilitychange', repaintOrb);
+addEventListener('resize', repaintOrb);
+
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const css = (c, alpha = 1) => `rgb(${c.map(Math.round).join(' ')} / ${alpha.toFixed(3)})`;
+// deep: the shade of the shape. body: its middle. lights: the three inner lights.
+const colours = {
+  dark: { deep: [[14, 44, 74], [34, 30, 92]], body: [[38, 122, 176], [82, 88, 214]], lights: [[[120, 226, 240], [150, 170, 255]], [[84, 150, 255], [196, 170, 255]], [[70, 200, 220], [112, 140, 255]]], grey: [[30, 33, 42], [58, 62, 74]], rim: 0.5 },
+  light: { deep: [[52, 126, 196], [82, 84, 208]], body: [[120, 196, 236], [140, 148, 250]], lights: [[[214, 250, 255], [232, 232, 255]], [[134, 184, 255], [206, 180, 255]], [[150, 236, 240], [160, 190, 255]]], grey: [[176, 182, 196], [214, 218, 228]], rim: 0.9 },
+};
+
+function paintOrb() {
+  const { now, state } = orb;
+  const time = performance.now();
+  const past = Math.min(100, time - orb.last) / 1000;
+  orb.last = time;
+  orb.frames++;
+  orb.drawn = orb.level;
+  const to = looks[state];
+  const near = calm.matches ? 1 : 1 - Math.exp(-past / 0.085); // there after about 0.3 s
+  for (const name in to) now[name] = Math.abs(to[name] - now[name]) < 0.004 ? to[name] : now[name] + (to[name] - now[name]) * near;
+  const glide = (from, level) => { const next = from + (level - from) * (calm.matches ? 1 : 1 - Math.exp(-past / (level > from ? 0.05 : 0.16))); return next < 0.004 ? 0 : next; };
+  orb.owner = glide(orb.owner, state === 'speaking' ? 0 : orb.level);
+  orb.voice = glide(orb.voice, state === 'speaking' ? orb.level : 0);
+  if (!calm.matches) orb.turn += past * (now.pace + orb.voice * 1.2 + orb.owner * 0.8);
+
+  const first = orb.canvas ??= $('orb').querySelector('canvas');
+  const wide = $('orb').clientWidth || 112;
+  const pixels = Math.round(Math.min(400, wide * Math.min(devicePixelRatio, 1.25)));
+  if (first.width !== pixels) first.width = first.height = pixels;
+  drawOrb(first.getContext('2d'), pixels);
+  // The small window gets a copy.
+  const second = small?.document.querySelector('canvas');
+  if (second && !small.document.hidden) {
+    if (second.width !== 168) second.width = second.height = 168;
+    const g = second.getContext('2d');
+    g.clearRect(0, 0, 168, 168);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(first, 0, 0, 168, 168);
+  }
+}
+
+function drawOrb(g, pixels) {
+  const { now, owner, voice, turn } = orb;
+  const set = dark.matches ? colours.dark : colours.light;
+  const tone = (pair, grey) => mix(mix(pair[0], pair[1], now.colour), grey, now.grey);
+  const [deep, body] = [tone(set.deep, set.grey[0]), tone(set.body, set.grey[1])];
+  const spot = (x, y, r, stops) => {
+    const fill = g.createRadialGradient(x, y, 0, x, y, r);
+    for (const [at, colour, alpha] of stops) fill.addColorStop(at, css(colour, alpha));
+    return fill;
+  };
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, pixels, pixels);
+  // From here on, 1 is the size of the orb, and the middle is 0, 0.
+  const unit = pixels / 3.3;
+  g.setTransform(unit, 0, 0, unit, pixels / 2, pixels / 2);
+  const size = now.size * (1 + voice * 0.13 - owner * 0.05);
+
+  // Light around it.
+  const shine = (1 - now.grey) * (0.12 + now.light * 0.2 + (voice + owner) * 0.3);
+  g.fillStyle = spot(0, 0, 1.65, [[0.45, body, shine], [0.7, body, shine * 0.38], [1, body, 0]]);
+  g.fillRect(-1.65, -1.65, 3.3, 3.3);
+  // Without motion, waiting is told apart by its open ring: one half while connecting, three parts while thinking.
+  if (calm.matches && ['connecting', 'thinking'].includes(orb.state)) {
+    const parts = orb.state === 'connecting' ? 1 : 3;
+    g.strokeStyle = css(body, 0.9);
+    g.lineWidth = 0.03;
+    for (let i = 0; i < parts; i++) {
+      g.beginPath();
+      g.arc(0, 0, size * 1.14, i * 2.1 - 1.4, i * 2.1 - 1.4 + (parts === 1 ? 3.1 : 1.2));
+      g.stroke();
+    }
+  }
+  // The voice goes out in rings, and the owner's words come in.
+  const out = now.rings * (calm.matches ? 0.6 : Math.min(1, voice * 1.5));
+  const into = calm.matches ? 0 : (1 - now.rings) * Math.min(1, owner * 1.5);
+  if (out + into > 0.02) {
+    for (let i = 0; i < 3; i++) {
+      const way = calm.matches ? 0.1 + i * 0.3 : (turn * 0.4 + i / 3) % 1;
+      const far = out > into ? way : 1 - way;
+      g.strokeStyle = css(body, Math.max(out, into) * Math.sin(Math.PI * Math.min(1, way + 0.12)) * (1 - far * 0.6) * 0.75);
+      g.lineWidth = 0.022;
+      g.beginPath();
+      g.arc(0, 0, size * (1.05 + far * 0.32), 0, 7);
+      g.stroke();
+    }
+  }
+
+  // The owner's voice ripples the edge, the other one swells the whole shape.
+  const slow = 0.01 * (1 - now.grey) + voice * 0.018;
+  const fine = owner * 0.007;
+  const radius = (a) => size * (1 + slow * Math.sin(2 * a + turn * 1.1) + slow * 0.8 * Math.sin(3 * a - turn * 0.8) + fine * Math.sin(8 * a + turn * 4) * Math.sin(a - turn * 0.9) + fine * 0.7 * Math.sin(13 * a - turn * 5) * Math.sin(2 * a + turn * 0.6));
+  const shape = new Path2D();
+  const points = 72;
+  const at = (i) => { const a = (i / points) * Math.PI * 2; const r = radius(a); return [Math.cos(a) * r, Math.sin(a) * r]; };
+  for (let i = 0, [x, y] = at(0); i < points; i++) {
+    const [nx, ny] = at((i + 1) % points);
+    if (i === 0) shape.moveTo((x + nx) / 2, (y + ny) / 2);
+    else shape.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
+    [x, y] = [nx, ny];
+    if (i === points - 1) { const [zx, zy] = at(1); shape.quadraticCurveTo(x, y, (x + zx) / 2, (y + zy) / 2); }
+  }
+  g.fillStyle = spot(-size * 0.25, -size * 0.35, size * 1.5, [[0, mix(deep, body, 0.45 + now.light * 0.55), 1], [0.55, mix(deep, body, 0.2 + now.light * 0.35), 1], [1, deep, 1]]);
+  g.fill(shape);
+
+  g.save();
+  g.clip(shape);
+  if (now.light > 0.01) {
+    g.globalCompositeOperation = dark.matches ? 'lighter' : 'source-over';
+    set.lights.forEach((pair, i) => {
+      const a = turn * (i === 1 ? -0.8 : 0.6 + i * 0.13) + i * 2.1;
+      const far = size * now.apart * (0.85 + 0.25 * Math.sin(turn * 0.7 + i));
+      const strong = now.light * (dark.matches ? 0.5 : 0.8) * (1 + (owner + voice) * 0.4) * (1 - now.colour * (dark.matches ? 0.38 : 0));
+      const colour = tone(pair, set.grey[1]);
+      const [x, y, r] = [Math.cos(a) * far, Math.sin(a) * far, size * (0.72 - now.apart * 0.22 + voice * 0.18)];
+      g.fillStyle = spot(x, y, r, [[0, colour, Math.min(1, strong)], [0.45, colour, strong * 0.42], [1, colour, 0]]);
+      g.fillRect(-2, -2, 4, 4);
+    });
+    g.globalCompositeOperation = 'source-over';
+  }
+  // Depth: shade at the lower edge, a soft light at the upper one.
+  g.fillStyle = spot(-size * 0.12, -size * 0.2, size * 1.25, [[0.6, deep, 0], [1, mix(deep, [0, 0, 0], dark.matches ? 0.5 : 0.12), dark.matches ? 0.75 : 0.5]]);
+  g.fillRect(-2, -2, 4, 4);
+  g.fillStyle = spot(-size * 0.3, -size * 0.62, size * 0.62, [[0, [255, 255, 255], (0.1 + now.light * 0.2) * set.rim], [1, [255, 255, 255], 0]]);
+  g.fillRect(-2, -2, 4, 4);
+  g.restore();
+  const edge = g.createLinearGradient(0, -size, 0, size);
+  edge.addColorStop(0, css([255, 255, 255], (0.22 + now.light * 0.3) * set.rim));
+  edge.addColorStop(0.6, css(body, 0.25));
+  edge.addColorStop(1, css(body, 0.5));
+  g.strokeStyle = edge;
+  g.lineWidth = 0.016;
+  g.stroke(shape);
+}
+const orbs = () => [$('orb'), small?.document.querySelector('.orb')].filter(Boolean);
+
+// ---------- The preview ----------
+const isSending = () => Boolean(call?.asked && call.connected && call.sharing && !call.paused);
+let previewing = 0;
+function wantPreview() {
+  const wanted = !isSending() || document.hidden ? 0 : $('shot').ariaExpanded === 'true' ? 1280 : 480;
+  if (wanted === previewing) return;
+  previewing = wanted;
+  worker.postMessage({ preview: wanted });
+}
+document.addEventListener('visibilitychange', wantPreview);
+$('shot').onclick = () => {
+  $('shot').ariaExpanded = String($('shot').ariaExpanded !== 'true');
+  wantPreview();
+};
+function showPreview(image) {
+  const canvas = $('preview');
+  if (canvas.width !== image.width || canvas.height !== image.height) Object.assign(canvas, { width: image.width, height: image.height });
+  canvas.getContext('2d').drawImage(image, 0, 0);
+  $('shot').style.aspectRatio = Math.min(2.4, Math.max(1.2, image.width / image.height)); // without bars at the sides
+}
+
+// ---------- The small window that stays on top ----------
+let small = null;
+$('small').hidden = !window.documentPictureInPicture;
+$('small').onclick = async () => {
+  if (small) return small.close();
+  try {
+    const opened = await documentPictureInPicture.requestWindow({ width: 340, height: 190 });
+    const page = opened.document;
+    const sheet = page.createElement('style');
+    sheet.nonce = $('sheet').nonce;
+    sheet.textContent = $('sheet').textContent;
+    page.head.append(sheet);
+    page.title = 'Pi live call';
+    page.documentElement.lang = 'en';
+    page.body.className = 'small';
+    page.body.append(page.importNode($('icons'), true), page.importNode($('small-view').content, true));
+    page.querySelector('.mute').onclick = () => $('mute').click();
+    page.querySelector('.end').onclick = () => $('stop').click();
+    opened.addEventListener('keydown', keys);
+    // Closing it only closes it: the call belongs to the big window.
+    opened.addEventListener('pagehide', () => { small = null; draw(); });
+    small = opened;
+    draw();
+    opened.document.addEventListener('visibilitychange', repaintOrb);
+    repaintOrb();
+  } catch {
+    message('Edge did not open the small window.');
+  }
+};
+function drawSmall(state, word, hint) {
+  if (!small) return;
+  const page = small.document;
+  const set = (name, value) => { const part = page.querySelector(name); if (part.textContent !== value) part.textContent = value; };
+  set('.sign', $('sign').textContent);
+  page.querySelector('.sign').className = $('sign').className;
+  set('.word', word);
+  set('.hint', hint);
+  set('.mute .label-text', $('mute').querySelector('.label-text').textContent);
+  icon(page.querySelector('.mute'), call?.muted ? 'micoff' : 'mic');
+  page.querySelector('.mute').setAttribute('aria-pressed', $('mute').getAttribute('aria-pressed'));
+  page.querySelector('.mute').disabled = $('mute').disabled;
+  page.querySelector('.end').disabled = $('stop').disabled;
+}
+
+// ---------- What was said ----------
+const nearEnd = () => $('talk').scrollHeight - $('talk').scrollTop - $('talk').clientHeight < 40;
+let following = true; // false while the owner reads older lines
+function say(who, text) {
+  const box = $('lines');
+  following = nearEnd();
+  let line = box.lastElementChild;
+  if (line?.dataset.who !== who) {
+    if (line) line.replaceChildren(line.firstChild, line.textContent.slice(line.firstChild.textContent.length)); // the pieces become one text
+    line = document.createElement('p');
+    line.dataset.who = who;
+    const name = document.createElement('b');
+    name.textContent = who;
+    line.append(name);
+    box.append(line);
+  }
+  // Each new piece appears softly.
+  const piece = document.createElement('span');
+  piece.textContent = text;
+  line.append(piece);
+  scrollTalk();
+}
+function scrollTalk() {
+  const box = $('talk');
+  if (following) box.scrollTop = box.scrollHeight;
+  box.classList.toggle('up', box.scrollTop > 2);
+  box.classList.toggle('down', !nearEnd());
+}
+$('talk').addEventListener('scroll', () => { following = nearEnd(); scrollTalk(); });
+new ResizeObserver(scrollTalk).observe($('lines')); // sizes glide when the next line begins
+new ResizeObserver(scrollTalk).observe($('talk'));
+
+async function readStats() {
+  const c = call;
+  if (!c?.pc) return;
+  const report = await c.pc.getStats().catch(() => null);
+  if (!report || call !== c) return;
+  for (const s of report.values()) {
+    if (s.type !== 'outbound-rtp' || s.kind !== 'video') continue;
+    c.codec = report.get(s.codecId)?.mimeType;
+    c.size = s.frameWidth ? `${s.frameWidth}x${s.frameHeight}` : c.size;
+    c.sent = s.framesSent ?? 0;
+    c.sentSamples.push({ at: s.timestamp, sent: c.sent, fresh: c.fresh ?? 0 });
+    if (c.sentSamples.length > 120) c.sentSamples.shift();
+  }
+}
+// Real rate over the last seconds, from the browser's own count of images sent.
+function sentRate(seconds = 5) {
+  const list = call?.sentSamples ?? [];
+  const last = list.at(-1);
+  const first = last && list.find((s) => s.at >= last.at - seconds * 1000 - 200);
+  if (!first || first === last) return { rate: 0, fresh: 0 };
+  return { rate: ((last.sent - first.sent) * 1000) / (last.at - first.at), fresh: last.fresh - first.fresh };
+}
+
+const money = (value) => `$${(value ?? 0).toFixed(2)}`;
+const length = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+const surfaces = { monitor: 'Your whole screen', window: 'One window', browser: 'One browser tab' };
+function drawShared() {
+  const c = call;
+  const sending = isSending();
+  const state = sending ? 'on' : c?.connected && c.sharing && c.paused ? 'paused' : 'off';
+  $('sign').classList.toggle('on', sending);
+  put('sign', sending ? `${surfaces[c.surface] ?? 'Your screen'} is being sent` : state === 'paused' ? 'Screen paused, not being sent' : 'Your screen is not being sent');
+  document.title = sending ? '● Screen being sent - Pi live call' : 'Pi live call';
+  $('screen').dataset.state = state;
+  $('shot').disabled = state === 'off';
+  if (state === 'off') $('shot').ariaExpanded = 'false';
+  if (state === 'off') Object.assign($('preview'), { width: 16, height: 9 }); // also clears it
+  icon($('screen'), state === 'paused' ? 'pause' : 'screen');
+  put('shot-note', sending ? 'OpenAI gets this picture, twice a second.' : state === 'paused' ? 'Paused. OpenAI gets no pictures.' : c && !c.connected ? 'Nothing is sent until the call is connected.' : 'Not shared. OpenAI gets no pictures.');
+  wantPreview();
+}
+
+const works = { idle: 'Pi is ready', working: 'Pi is working', waiting: 'Pi needs your answer', done: 'Pi is done', failed: 'Pi could not finish', refused: 'Not done', stopped: 'Stopped' };
+function drawWork() {
+  const pi = bridge?.pi;
+  if (!pi) return put('w-state', works.idle);
+  const { ask, subagents } = pi;
+  const activity = pi.activity && `${pi.activity[0].toUpperCase()}${pi.activity.slice(1)}.`;
+  const lines = {
+    'w-state': works[pi.state] ?? works.idle,
+    'w-agents': subagents ? `${subagents} ${subagents === 1 ? 'subagent' : 'subagents'}` : '',
+    // The answer is a click elsewhere. This window only says where.
+    'w-where': ask ? `This ${ask.kinds.join(', and ')}. ${ask.cut ? 'It is too long to show here: read and answer it in Pi.' : 'Answer in Pi or in the Herdr panel.'}` : '',
+    'w-ask': ask ? `${ask.text}${ask.cut ? ' ...' : ''}` : '',
+    'w-request': !ask && pi.request ? `${pi.open ? 'You asked' : 'Last request'}: ${pi.request}` : '',
+    'w-news': ask ? '' : pi.result || activity || (pi.state === 'idle' ? 'Ask for something and Pi does it here in your project.' : ''),
+  };
+  $('work').dataset.state = pi.state;
+  for (const [id, line] of Object.entries(lines)) {
+    put(id, line);
+    $(id).closest('.step').hidden = !line;
+  }
+  // Small marks for the subagents. The bridge knows how many, not how long.
+  const marks = $('agents');
+  while (marks.childElementCount > Math.min(subagents, 8)) marks.lastChild.remove();
+  while (marks.childElementCount < Math.min(subagents, 8)) marks.append(document.createElement('i'));
+  const sign = { done: 'check', failed: 'cross', refused: 'cross', stopped: 'stop' }[pi.state];
+  const mark = $('work').querySelector('.now svg');
+  mark.toggleAttribute('hidden', !sign);
+  if (sign) icon(mark, sign);
+}
+
+function draw() {
+  const c = call;
+  const [state, word, line] = look();
+  const hint = bridge?.pi?.ask && c?.connected && !c.quiet ? 'Pi needs your answer, in Pi or in the Herdr panel.' : line;
+  shownState = state;
+  document.body.dataset.view = c ? 'call' : over ? 'after' : 'before';
+  put('s-status', word);
+  put('hint', hint);
+  drawShared();
+  drawWork();
+  put('s-fps', `${sentRate().rate.toFixed(1)} a second`);
+  const now = c?.id && bridge?.call?.id === c.id ? bridge.call : !c ? bridge?.call : null;
+  put('s-time', length(now?.seconds ?? 0));
+  put('s-cost', money(now?.usd));
+  put('s-total', `${money(bridge?.todayUsd)} of ${money(bridge?.limitUsd ?? 5)}`);
+  if (bridge?.project) { put('project', bridge.project); put('where', bridge.project); }
+  const echo = c?.mic?.getAudioTracks()[0].getSettings().echoCancellation;
+  if (c?.connected) {
+    c.facts = { echo: echo === 'all' ? 'all system sound' : echo ? `on (${echo})` : 'OFF', codec: c.codec ?? 'unknown', size: c.size ?? 'unknown' };
+    put('s-tech', `Echo cancellation: ${c.facts.echo}. Video: ${c.facts.codec}, ${c.facts.size}. Control connection: ${now?.control ? 'open' : 'not open'}.`);
+  }
+  const muted = Boolean(c?.mic && (c.muted || c.quiet));
+  $('mute').querySelector('.label-text').textContent = muted ? 'Unmute' : 'Mute';
+  icon($('mute'), muted ? 'micoff' : 'mic');
+  $('mute').setAttribute('aria-pressed', String(muted));
+  const again = c?.id && !c.sharing;
+  $('pause').querySelector('.label-text').textContent = again ? 'Share again' : c?.paused ? 'Resume screen' : 'Pause screen';
+  icon($('pause'), again ? 'screen' : c?.paused ? 'play' : 'pause');
+  $('pause').setAttribute('aria-pressed', String(Boolean(c?.paused)));
+  document.body.dataset.state = state;
+  const faces = { muted: 'micoff', micoff: 'micoff', standby: 'moon', ended: 'end' };
+  for (const one of orbs()) {
+    if (one.dataset.state === state) continue;
+    one.dataset.state = state;
+    if (faces[state]) icon(one, faces[state]);
+  }
+  setOrb(state);
+  drawSmall(state, word, hint);
+}
+
+function buttons() {
+  const c = call;
+  $('start').disabled = Boolean(c) || over;
+  $('stop').disabled = !c || Boolean(c.quiet);
+  $('mute').disabled = $('pause').disabled = !c?.id || Boolean(c.quiet);
+  for (const input of document.querySelectorAll('input[name=surface], #voice')) input.disabled = Boolean(c);
+}
+
+// Remember the voice for next time.
+$('voice').value = localStorage.getItem('voice') ?? 'marin';
+if (!$('voice').value) $('voice').value = 'marin';
+$('voice').onchange = () => localStorage.setItem('voice', $('voice').value);
+
+// On the right of the screen at first, then where the owner last left it, and never larger than the screen.
+function place(saved, area) {
+  const width = Math.min(saved?.width >= 380 ? saved.width : 900, area.availWidth);
+  const height = Math.min(saved?.height >= 400 ? saved.height : 700, area.availHeight);
+  const inside = (value, start, room) => Math.round(Math.max(start, Math.min(value, start + room)));
+  return {
+    width, height,
+    x: inside(saved?.x ?? Infinity, area.availLeft ?? 0, area.availWidth - width),
+    y: inside(saved?.y ?? (area.availTop ?? 0) + (area.availHeight - height) / 2, area.availTop ?? 0, area.availHeight - height),
+  };
+}
+let saved;
+try { saved = JSON.parse(localStorage.getItem('place')); } catch {}
+const spot = place(saved, screen);
+resizeTo(spot.width, spot.height);
+moveTo(spot.x, spot.y);
+addEventListener('pagehide', () => {
+  if (screenX > -10_000) localStorage.setItem('place', JSON.stringify({ x: screenX, y: screenY, width: outerWidth, height: outerHeight })); // far left: minimised
+});
+
+buttons();
+draw();
+</script>
+</body>
+</html>

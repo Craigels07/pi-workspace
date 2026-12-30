@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Download the speech model for /voice: NVIDIA Parakeet TDT 0.6b v2 (CC BY 4.0), exported by the sherpa-onnx project.
+# About 660 MB, into dictation/model. Safe to run again: it goes on where it stopped, and replaces broken files.
+set -euo pipefail
+
+root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
+sums="$root/extensions/dictate/model.sha256"
+# One fixed version, so the files at this address never change.
+address="https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/c71fb9dd741f3f98f5149db796c59affd29341f3"
+
+fail() {
+  echo "setup-voice: $1" >&2
+  exit 1
+}
+right() { [ -f "$2" ] && sha256sum --check --status <<<"$1  $2"; }
+
+mkdir -p "$root/dictation/model"
+cd "$root/dictation/model"
+exec 9>.lock
+flock --nonblock 9 || fail "it is already running."
+
+while read -r sum name; do
+  if right "$sum" "$name"; then continue; fi
+  if ! right "$sum" "$name.part"; then
+    echo "Downloading $name"
+    code="$(curl --fail --location --progress-bar --retry 3 --continue-at - --output "$name.part" --write-out '%{http_code}' "$address/$name")" || {
+      # 416: there is nothing after what we have, so what we have is wrong.
+      if [ "$code" = 416 ]; then rm -f "$name.part"; fi
+      fail "the download of $name stopped. Run bin/setup-voice again to go on."
+    }
+    if ! right "$sum" "$name.part"; then
+      rm -f "$name.part"
+      fail "$name is not the expected file. Run bin/setup-voice again."
+    fi
+  fi
+  mv "$name.part" "$name"
+done <"$sums"
+
+echo "The speech model is ready. Type /voice in Pi."
+if [ ! -x /usr/bin/ffmpeg ]; then echo "It also needs ffmpeg: sudo apt install ffmpeg"; fi

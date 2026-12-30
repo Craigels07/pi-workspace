@@ -1,0 +1,9 @@
+{
+  "name": "pi-extensions",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "cc-safety-net": "2.12.7",
+    "pi-sandbox": "0.9.2"
+  }
+}

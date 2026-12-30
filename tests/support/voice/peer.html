@@ -1,0 +1,34 @@
+<!doctype html><title>Stand-in for OpenAI's end of the call</title>
+<script>
+// Answers the page's WebRTC offer inside the same test browser. A tone stands in for the voice.
+let pc, channel, gain;
+const got = [];
+async function accept({ sdp, video }) {
+  pc?.close();
+  got.length = 0;
+  pc = new RTCPeerConnection();
+  pc.ondatachannel = (e) => { channel = e.channel; channel.onmessage = (m) => got.push(JSON.parse(m.data)); };
+  const sound = new AudioContext();
+  const tone = sound.createOscillator();
+  gain = sound.createGain();
+  gain.gain.value = 0;
+  const out = sound.createMediaStreamDestination();
+  tone.connect(gain).connect(out);
+  tone.start();
+  await pc.setRemoteDescription({ type: 'offer', sdp });
+  for (const t of pc.getTransceivers()) {
+    if (t.receiver.track.kind === 'audio') { t.direction = 'sendrecv'; await t.sender.replaceTrack(out.stream.getAudioTracks()[0]); }
+    else t.direction = video ? 'recvonly' : 'inactive';
+  }
+  await pc.setLocalDescription(await pc.createAnswer());
+  await new Promise((r) => { const f = () => pc.iceGatheringState === 'complete' && r(); pc.onicegatheringstatechange = f; f(); });
+  return pc.localDescription.sdp;
+}
+const voice = (on) => { gain.gain.value = on ? 0.3 : 0; };
+const emit = (event) => channel.send(JSON.stringify(event));
+async function stats() {
+  const r = {};
+  for (const s of (await pc.getStats()).values()) if (s.type === 'inbound-rtp') r[s.kind] = { frames: s.framesReceived, decoded: s.framesDecoded, bytes: s.bytesReceived, w: s.frameWidth, h: s.frameHeight };
+  return r;
+}
+</script>

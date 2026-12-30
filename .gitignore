@@ -1,0 +1,38 @@
+# Ignore everything, then allow named paths.
+/*
+!/.gitignore
+!/.githooks/
+!/AGENTS.md
+!/agents/
+!/LICENSE
+!/NOTICE
+!/README.md
+!/SECURITY.md
+!/docs/
+!/extensions/
+!/keybindings.json
+!/mcp.json
+!/package.json
+!/package-lock.json
+!/patches/
+!/prompts/
+!/roles.json
+!/sandbox.json
+!/settings.json
+!/skills/
+!/tests/
+!/voice/
+# Pi downloads its own tools into bin/, so name each script.
+!/bin/
+/bin/*
+!/bin/apply-patches
+!/bin/check-private-words
+!/bin/check-push
+!/bin/pi-next
+!/bin/setup
+!/bin/setup-voice
+# npm/ holds Pi's packages: track only what pins them.
+!/npm/
+/npm/*
+!/npm/package.json
+!/npm/package-lock.json

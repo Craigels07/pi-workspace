@@ -1,0 +1,1 @@
+canary: sandbox.json hides this file. A shell command that can read it is not sandboxed.

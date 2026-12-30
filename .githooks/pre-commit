@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Refuse commits holding private data. Turned on by bin/setup.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+PRIVACY_STAGED=1 node --test-reporter=dot tests/privacy.test.ts
+bin/check-private-words

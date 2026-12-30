@@ -1,0 +1,323 @@
+Changes to pi-sandbox 0.9.2 by Chris Arderne, MIT licensed: https://github.com/carderne/pi-sandbox
+Project settings move from the project into this workspace, where a project cannot reach them.
+The files that extensions/safety/secrets.ts finds are hidden, until the owner allows one with /sandbox-allow.
+What Pi must read itself is always readable. Each command runs with extensions/safety/shell-guard.ts around it.
+What the owner allows for a session is shared with extensions/safety, for file tools.
+An allowed path means the place it was when it was allowed: see extensions/safety/places.ts.
+A question about a permission takes no answer from what the owner is just typing, and waits for other open questions.
+European mode allows shell commands no network.
+A subagent's commands get a temporary folder of their own (extensions/safety/own-temp.ts).
+No command reads the full output that another Pi kept (outputs in extensions/safety/file-policy.ts).
+Applied by bin/apply-patches.
+
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -1,8 +1,11 @@
+-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
++import { createHash } from "node:crypto";
++import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+ import { dirname, join } from "node:path";
+ 
+ import { type SandboxRuntimeConfig } from "@carderne/sandbox-runtime";
+-import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
++import { getAgentDir, getPackageDir } from "@earendil-works/pi-coding-agent";
++
++import { outputs, readableForPi, savedRules } from "../../../../extensions/safety/file-policy.ts";
+ 
+ export type SandboxConfig = Omit<SandboxRuntimeConfig, "network" | "filesystem"> & {
+   /**
+@@ -249,17 +252,28 @@
+ }
+ 
+ export function getConfigPaths(cwd: string): { globalPath: string; projectPath: string } {
++  // Not in the project: the agent, or a cloned repository, could loosen the sandbox there.
++  const project = createHash("sha256").update(realpathSync(cwd)).digest("hex");
+   return {
+     globalPath: join(getAgentDir(), "sandbox.json"),
+-    projectPath: join(cwd, CONFIG_DIR_NAME, "sandbox.json"),
++    projectPath: join(getAgentDir(), "sandbox-projects", `${project}.json`),
+   };
+ }
+ 
+ export function loadConfig(cwd: string, projectTrusted = true): SandboxConfig {
+-  const { globalPath, projectPath } = getConfigPaths(cwd);
++  const { globalPath } = getConfigPaths(cwd);
++  const projectPath = savedRules(cwd, getAgentDir(), projectTrusted);
+   const globalConfig = readJsonConfig(globalPath, true);
+-  const projectConfig = projectTrusted ? readJsonConfig(projectPath, true) : {};
+-  return mergeConfigLayers(DEFAULT_CONFIG, globalConfig, projectConfig);
++  const projectConfig = projectPath ? readJsonConfig(projectPath, true) : {};
++  const config = mergeConfigLayers(DEFAULT_CONFIG, globalConfig, projectConfig);
++  const forPi = readableForPi(getAgentDir(), getPackageDir());
++  config.filesystem!.allowRead = [...(config.filesystem!.allowRead ?? []), ...forPi];
++  config.filesystem!.denyRead = [...(config.filesystem!.denyRead ?? []), outputs];
++  // European mode (bin/pi-next --eu): no domain is allowed, except those approved in this session.
++  if (process.env.PI_WORKSPACE_EU) {
++    config.network = { ...config.network, disabled: false, allowedDomains: [] };
++  }
++  return config;
+ }
+ 
+ function writeConfigFile(configPath: string, config: SandboxConfigFile): void {
+--- a/src/extension.ts
++++ b/src/extension.ts
+@@ -2,12 +2,15 @@
+ import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+ import {
+   createBashToolDefinition,
++  getAgentDir,
+   isToolCallEventType,
+   SettingsManager,
+ } from "@earendil-works/pi-coding-agent";
+ import { Key } from "@earendil-works/pi-tui";
+ import { Type } from "typebox";
+ 
++import { startOf } from "../../../../extensions/safety/file-policy.ts";
++import { allowPlace } from "../../../../extensions/safety/places.ts";
+ import {
+   addDomainToConfig,
+   addReadPathToConfig,
+@@ -67,6 +70,7 @@
+   let sandboxInitialized = false;
+   let projectTrusted = false;
+   const allowances: SessionAllowances = { domains: [], readPaths: [], writePaths: [] };
++  pi.events.emit("pi-sandbox:allowances", allowances); // "for this session" reaches file tools too
+ 
+   const effectiveAllowances = (cwd: string) =>
+     resolveAllowances(loadConfig(cwd, projectTrusted), allowances);
+@@ -124,10 +128,14 @@
+         ? domainIsAllowed(target, effectiveDomains(cwd))
+         : matchesPattern(
+             target,
+-            kind === "read" ? effectiveReadPaths(cwd) : effectiveWritePaths(cwd),
++            // That the whole project may be read does not open a hidden file in it.
++            kind === "read"
++              ? effectiveReadPaths(cwd).filter((rule) => !["/", cwd].includes(startOf(rule, cwd)))
++              : effectiveWritePaths(cwd),
+             cwd,
+           ),
+-    apply: (choice, value) => applyChoice(choice, kind, value, cwd),
++    apply: (choice, value) =>
++      applyChoice(choice, kind, kind === "domain" ? value : allowPlace(getAgentDir(), value, target, cwd), cwd),
+   });
+ 
+   function updateStatus(
+@@ -194,6 +202,7 @@
+     sandboxEnabled = false;
+     sandboxInitialized = false;
+     clearSessionAllowances(allowances);
++    pi.events.emit("pi-sandbox:allowances", allowances); // extensions/subagents adds its own again
+     ctx.ui.setStatus("sandbox", "");
+     return true;
+   }
+--- a/src/sandbox-runtime.ts
++++ b/src/sandbox-runtime.ts
+@@ -6,8 +6,11 @@
+ import { resolve } from "node:path";
+ import { fileURLToPath } from "node:url";
+ 
+-import { type BashOperations, getShellConfig } from "@earendil-works/pi-coding-agent";
++import { type BashOperations, getAgentDir, getShellConfig } from "@earendil-works/pi-coding-agent";
+ 
++import { ownTemp } from "../../../../extensions/safety/own-temp.ts";
++import { samePlaces } from "../../../../extensions/safety/places.ts";
++import { guardCommand } from "../../../../extensions/safety/shell-guard.ts";
+ import { type SandboxConfig } from "./config.ts";
+ import { canonicalizePath, resolveGlobPattern } from "./policy.ts";
+ 
+@@ -99,6 +102,8 @@
+   baseCwd: string = process.cwd(),
+ ): SandboxRuntimeConfig {
+   const effective = resolveAllowances(config, allowances);
++  // Before links are followed below: what was replaced by a link is no longer allowed.
++  const same = (paths: string[]) => samePlaces(getAgentDir(), paths, baseCwd).rules;
+ 
+   // When network sandboxing is disabled, omit `allowedDomains` so the runtime's
+   // `needsNetworkRestriction` stays false: no `--unshare-net`, no proxy. The
+@@ -127,10 +132,10 @@
+       disabled: config.filesystem?.disabled,
+       denyRead: canonicalizeFilesystemPatterns(config.filesystem?.denyRead ?? [], baseCwd),
+       allowRead: canonicalizeFilesystemPatterns(
+-        [...effective.readPaths, ...sandboxRuntimeReadPaths(platform)],
++        same([...effective.readPaths, ...sandboxRuntimeReadPaths(platform)]),
+         baseCwd,
+       ),
+-      allowWrite: canonicalizeFilesystemPatterns(effective.writePaths, baseCwd),
++      allowWrite: canonicalizeFilesystemPatterns(same(effective.writePaths), baseCwd),
+       denyWrite: canonicalizeFilesystemPatterns(config.filesystem?.denyWrite ?? [], baseCwd),
+       // Forwarded for @carderne/sandbox-runtime PR #21. The cast is only
+       // needed until a released runtime type carries the field.
+@@ -276,12 +281,28 @@
+   });
+ }
+ 
++// Around each command: keep it from changing what later runs outside the sandbox.
+ export function createSandboxedBashOps(
+   manager: ISandboxManager,
+   shellPath?: string,
+   sshProxy = true,
+ ): BashOperations {
+   return {
++    exec: (command, cwd, options) =>
++      guardCommand(cwd, manager.getConfig()!.filesystem, getAgentDir(), { ...options, command }, (filesystem, options, finish) =>
++        guardedBashOps(manager, filesystem, finish, shellPath, sshProxy).exec(command, cwd, options),
++      ),
++  };
++}
++
++function guardedBashOps(
++  manager: ISandboxManager,
++  filesystem: SandboxRuntimeConfig["filesystem"],
++  finish: (wrapped: string) => string,
++  shellPath?: string,
++  sshProxy = true,
++): BashOperations {
++  return {
+     async exec(command, cwd, { onData, signal, timeout, env }) {
+       if (!existsSync(cwd)) throw new Error(`Working directory does not exist: ${cwd}`);
+ 
+@@ -296,7 +317,7 @@
+         process.platform === "darwin" && socksProxyPort !== undefined
+           ? `ssh() { /usr/bin/ssh -o 'ProxyCommand=/usr/bin/nc -X 5 -x localhost:${socksProxyPort} %h %p' "$@"; }; `
+           : "";
+-      const wrappedCommand = await manager.wrapWithSandbox(`${sshProxyCommand}${command}`, shell);
++      const wrappedCommand = finish(ownTemp(await manager.wrapWithSandbox(`${sshProxyCommand}${command}`, shell, { filesystem })));
+ 
+       const child = spawn(shell, [...args, wrappedCommand], {
+         cwd,
+--- a/src/ui.ts
++++ b/src/ui.ts
+@@ -14,6 +14,7 @@
+   type TUI,
+ } from "@earendil-works/pi-tui";
+ 
++import { ignoreTyping, inTurn } from "../../../../extensions/questions/ask.ts";
+ import {
+   DEFAULT_CONFIG,
+   DEFAULT_PERMISSION_PROMPT_TIMEOUT_SECONDS,
+@@ -40,7 +41,6 @@
+ 
+ interface PromptOption {
+   label: string;
+-  key: string;
+   action: PermissionChoice;
+   confirm?: boolean;
+   hint?: string;
+@@ -68,18 +68,17 @@
+ export function permissionOptions(cwd: string): PromptOption[] {
+   const { globalPath, projectPath } = getConfigPaths(cwd);
+   return [
+-    { label: "Allow for this session only", key: "s", action: "session" },
+-    { label: "Abort (keep blocked)", key: "esc", action: "abort" },
++    // First, so that Enter alone allows nothing.
++    { label: "Abort (keep blocked)", action: "abort" },
++    { label: "Allow for this session only", action: "session" },
+     {
+       label: "Allow for this project",
+-      key: "P",
+       action: "project",
+       confirm: true,
+       hint: `→ ${projectPath}`,
+     },
+     {
+       label: "Allow for all projects",
+-      key: "A",
+       action: "global",
+       confirm: true,
+       hint: `→ ${globalPath}`,
+@@ -149,7 +148,8 @@
+     if (!ready || signal.aborted) return aborted;
+     if (hooks.isAllowed?.()) return { action: "allowed", value: originalValue };
+     // Non-TUI hosts (e.g. rpc) can't render custom components; fall back to a select dialog.
+-    const result =
++    // After the open questions of our own extensions.
++    const result = await inTurn(async () =>
+       ctx.mode !== undefined && ctx.mode !== "tui"
+         ? await renderPermissionDialog(pi, ctx, title, originalValue, signal, timeoutSeconds)
+         : await renderPermissionPrompt(
+@@ -160,9 +160,9 @@
+             validateValue,
+             signal,
+             timeoutSeconds,
+-          );
++          ), signal);
+     // Late or invalid answers grant nothing.
+-    if (signal.aborted) return aborted;
++    if (signal.aborted || !result) return aborted;
+     if (result.action === "abort" || result.action === "allowed") return result;
+     if (validateValue(result.value) !== null) return aborted;
+     await hooks.apply?.(result.action, result.value);
+@@ -254,6 +254,7 @@
+       let remainingSeconds: number | undefined;
+       let timeout: ReturnType<typeof setTimeout> | undefined;
+       let countdown: ReturnType<typeof setInterval> | undefined;
++      const typing = ignoreTyping();
+ 
+       const clearPromptTimers = (): void => {
+         if (timeout !== undefined) {
+@@ -355,14 +356,13 @@
+             const option = options[i]!;
+             const isSelected = i === selectedIndex;
+             const prefix = isSelected ? " → " : "   ";
+-            const keyHint = theme.fg("accent", `[${option.key}]`);
+             let label = option.label;
+ 
+             if (editing && isSelected && isAllowOption(option)) {
+               const separator = " ";
+               const inputWidth = Math.max(
+                 1,
+-                width - visibleWidth(`${prefix}${keyHint} ${label}${separator}`),
++                width - visibleWidth(`${prefix}${label}${separator}`),
+               );
+               label += `${separator}${theme.fg("accent", input.render(inputWidth)[0] ?? "")}`;
+             } else if (option.hint) {
+@@ -371,7 +371,7 @@
+             if (pendingAction === option.action) {
+               label += `  ${theme.fg("warning", "→ press Enter to confirm")}`;
+             }
+-            lines.push(truncateToWidth(`${prefix}${keyHint} ${label}`, width));
++            lines.push(truncateToWidth(`${prefix}${label}`, width));
+             if (editing && isSelected && error) {
+               lines.push(truncateToWidth(theme.fg("error", `   ✗ ${error}`), width));
+             }
+@@ -383,6 +383,7 @@
+               ? "↑↓ navigate, tab edit, enter confirm, esc/ctrl+c cancel"
+               : "↑↓ navigate, tab edit, enter select, esc/ctrl+c cancel";
+           lines.push(truncateToWidth(theme.fg("dim", footer), width));
++          lines.push(truncateToWidth(theme.fg("dim", "Keys count after a short pause."), width));
+           return lines;
+         },
+         handleInput(data: string): void {
+@@ -391,6 +392,8 @@
+             resolve("abort");
+             return;
+           }
++          // While a rule is edited, after Tab, text belongs here.
++          if (!editing && typing(data)) return;
+           if (editing) {
+             if (matchesKey(data, Key.escape)) {
+               stopEditing();
+@@ -434,23 +437,6 @@
+             tui.requestRender();
+             return;
+           }
+-          for (let i = 0; i < options.length; i++) {
+-            const option = options[i]!;
+-            if (data === option.key) {
+-              resolve(option.action);
+-              return;
+-            }
+-            if (data.toLowerCase() === option.key.toLowerCase()) {
+-              if (option.confirm) {
+-                pendingAction = option.action;
+-                selectedIndex = i;
+-              } else {
+-                resolve(option.action);
+-              }
+-              tui.requestRender();
+-              return;
+-            }
+-          }
+         },
+         invalidate(): void {
+           input.invalidate();

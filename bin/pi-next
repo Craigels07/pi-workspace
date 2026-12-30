@@ -1,0 +1,163 @@
+#!/bin/bash
+# Run this repository's own Pi with the repository as its config directory.
+set -euo pipefail
+
+# Until the PATH is safe, find programs only here. Bash is named above by its full path for the same reason.
+owner_path="${PATH-}"
+PATH=/usr/bin:/bin
+
+root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
+start="$(pwd -P)"
+
+# Pi would install a missing package itself, without the patch, and rewrite the lockfile.
+settings="$(<"$root/settings.json")"
+while [[ "$settings" =~ \"npm:(@?[^\"@]+)@([^\"]+)\"(.*)$ ]]; do
+  package="${BASH_REMATCH[1]}" version="${BASH_REMATCH[2]}" settings="${BASH_REMATCH[3]}"
+  manifest="$root/npm/node_modules/$package/package.json"
+  if [ ! -f "$manifest" ] || ! [[ "$(<"$manifest")" =~ \"version\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" && "${BASH_REMATCH[1]}" == "$version" ]]; then
+    echo "pi-next: $package $version is not installed. Run $root/bin/setup, then start again." >&2
+    exit 1
+  fi
+done
+
+# Where sandboxed commands can write: the start folder, the sandbox's own folders, and each
+# allowWrite entry in sandbox.json and in the permissions saved for this project.
+writable=("$start" "/tmp/agents-$UID" "$HOME/.npm/_logs" "$HOME/.claude/debug")
+add_allow_write() {
+  local text items path
+  text="$(<"$1")"
+  [[ "$text" == *'"allowWrite"'* ]] || return 0
+  if [[ "$text" =~ \"allowWrite\"[[:space:]]*:[[:space:]]*\[(([[:space:],]|\"[^\"\\]*\")*)\] ]]; then
+    items="${BASH_REMATCH[1]}"
+    while [[ "$items" =~ ^[[:space:],]*\"([^\"\\]*)\"(.*)$ ]]; do
+      path="${BASH_REMATCH[1]}"
+      items="${BASH_REMATCH[2]}"
+      # For a pattern, take the whole folder it starts in.
+      if [[ "$path" == *'*'* ]]; then path="${path%%\**}" && path="${path%"${path##*/}"}"; fi
+      case "$path" in
+        '~' | '~/'*) path="$HOME${path#\~}" ;;
+        /*) ;;
+        *) path="$start/$path" ;;
+      esac
+      writable+=("$path")
+    done
+    [[ "$items" =~ ^[[:space:],]*$ ]] && return 0
+  fi
+  echo "pi-next: cannot read the allowWrite list in $1. Use plain paths, without quotes or backslashes, and no comments in the list." >&2
+  exit 1
+}
+add_allow_write "$root/sandbox.json"
+project="$(printf %s "$start" | sha256sum)"
+saved="$root/sandbox-projects/${project%% *}.json"
+if [ -e "$saved" ]; then add_allow_write "$saved"; fi
+mapfile -d '' -t writable < <(readlink -z -m -- "${writable[@]}")
+
+# Pi starts programs by name, outside the sandbox. Leave out folders where a command could plant one,
+# and relative ones. Links are followed now, so that a command cannot redirect them later.
+entries=()
+while IFS= read -r -d : entry; do
+  if [[ "$entry" == /* ]]; then entries+=("$entry"); fi
+done <<<"$owner_path:"
+safe_path="" left_out=()
+while IFS= read -r -d '' dir; do
+  for parent in "${writable[@]}"; do
+    if [[ "$dir/" == "${parent%/}/"* ]]; then
+      left_out+=("$dir")
+      continue 2
+    fi
+  done
+  safe_path+="${safe_path:+:}$dir"
+done < <(readlink -z -e -- "${entries[@]}" 2>/dev/null)
+
+if [ -n "$(ls -A "$HOME/.agents/skills" 2>/dev/null)" ]; then
+  echo "pi-next: warning: skills in $HOME/.agents/skills load in every Pi setup, including this one" >&2
+fi
+
+export PATH="$safe_path"
+# With an empty PATH, Bash would search the current folder.
+if [ -z "$safe_path" ] || ! command -v node >/dev/null; then
+  echo "pi-next: node was not found on the PATH." >&2
+  if [ "${#left_out[@]}" -gt 0 ]; then
+    echo "These folders were left out, because commands could change them from here: ${left_out[*]}" >&2
+    echo "Start in a project folder, or install node somewhere else." >&2
+  fi
+  exit 1
+fi
+
+version="$(node --version)" || version=""
+if ! [[ "$version" =~ ^v([0-9]+)\.([0-9]+)\. ]] || ((BASH_REMATCH[1] < 22 || (BASH_REMATCH[1] == 22 && BASH_REMATCH[2] < 19))); then
+  echo "pi-next: this needs Node 22.19 or later, and this is ${version:-not a Node that works}, from $(command -v node). Install a newer one from https://nodejs.org" >&2
+  exit 1
+fi
+
+# The safety extension gives commands this PATH back, once the sandbox check has passed.
+export PI_WORKSPACE_PATH="$owner_path"
+
+# Another Pi setup may have exported this.
+unset PI_PACKAGE_DIR
+# Set here, because Pi would otherwise take it from a project's settings, trusted or not.
+# --session-dir still wins.
+export PI_CODING_AGENT_SESSION_DIR="$root/sessions"
+
+# Only this argument, typed first, turns the safety checks off. Never an inherited variable.
+unset PI_WORKSPACE_UNSAFE PI_SAFETY_CHECK
+# --eu may come before or after it. It is also inherited, so that subagents cannot leave the mode.
+while :; do
+  case "${1-}" in
+    --unsafe)
+      export PI_WORKSPACE_UNSAFE=1
+      echo "pi-next: warning: --unsafe turns off the sandbox checks for this session" >&2
+      ;;
+    --eu) export PI_WORKSPACE_EU=1 ;;
+    *) break ;;
+  esac
+  shift
+done
+
+if [ -n "${PI_WORKSPACE_EU-}" ]; then
+  if ! node -e 'process.exit(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).eu.length ? 0 : 1)' "$root/roles.json"; then
+    echo "pi-next: European mode needs a model, but the \"eu\" list in $root/roles.json is empty." >&2
+    exit 1
+  fi
+  # Named here, so that the extension that holds the mode loads even with --no-extensions.
+  set -- --no-mcp -e "$root/extensions/model-roles/index.ts" "$@"
+fi
+
+# Without extensions there is no safety extension, and Pi's file tools would have no limits.
+if [ -z "${PI_WORKSPACE_UNSAFE-}" ]; then
+  for arg in "$@"; do
+    if [[ "$arg" == -ne || "$arg" == --no-extensions ]]; then
+      echo "pi-next: $arg turns off the safety checks. Type --unsafe first if you mean that." >&2
+      exit 1
+    fi
+  done
+fi
+
+# Another Pi's private folder (outputs in extensions/safety/file-policy.ts). This one makes its own.
+if [[ "${TMPDIR-}" == /tmp/pi-output-* ]]; then unset TMPDIR; fi
+
+# The trust in a project is not trust in what a command or a clone put in a folder below it. The safety extension tells
+# the owner. An explicit --approve still counts.
+if [ -e "$root/trust.json" ]; then
+  above="$(node -e 'import(process.argv[1]).then(({ inheritedTrust }) => console.log(inheritedTrust(...process.argv.slice(2)) ?? ""))' \
+    "$root/extensions/safety/inherited-trust.ts" "$root" "$start")"
+  if [ -n "$above" ]; then
+    if [ "${1-}" = mcp ]; then
+      echo "pi-next: this folder has its own files in .pi or .agents/skills, and you only trust a folder above it. Start pi-next here and use /trust first." >&2
+      exit 1
+    fi
+    decided=""
+    for arg in "$@"; do
+      case "$arg" in -a | --approve | -na | --no-approve) decided=1 ;; esac
+    done
+    if [ -n "$decided" ]; then
+      :
+    elif [[ "${1--}" == -* ]]; then
+      set -- --no-approve "$@"
+    else # a command such as "list" must stay first
+      set -- "$1" --no-approve "${@:2}"
+    fi
+  fi
+fi
+
+PI_CODING_AGENT_DIR="$root" exec "$root/node_modules/.bin/pi" "$@"

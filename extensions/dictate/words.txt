@@ -1,0 +1,10 @@
+regex :3.0
+kubectl :3.0
+pytest fixture :3.0
+async await :3.0
+JSON :2.0
+TypeScript :2.0
+PostgreSQL :1.5
+localhost :2.0
+Herdr :3.0
+Pi :1.5

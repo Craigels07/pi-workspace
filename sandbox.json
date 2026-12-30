@@ -1,0 +1,63 @@
+{
+  "enabled": true,
+  "sandboxUserShell": true,
+  "network": {
+    "allowedDomains": [
+      "github.com",
+      "*.github.com",
+      "*.githubusercontent.com",
+      "registry.npmjs.org",
+      "pypi.org",
+      "files.pythonhosted.org"
+    ]
+  },
+  "filesystem": {
+    "denyRead": [
+      "/home",
+      "/root",
+      "/mnt",
+      "/run/user",
+      "~",
+      "~/.ssh",
+      "~/.gnupg",
+      "~/.aws",
+      "~/.azure",
+      "~/.config/gcloud",
+      "~/.kube",
+      "~/.docker",
+      "~/.config/gh",
+      "~/.npmrc",
+      "~/.pypirc",
+      "~/.local/share/uv/credentials",
+      "~/.config/op",
+      "~/.op",
+      "~/.git-credentials",
+      "~/.config/git/credentials",
+      "~/.netrc",
+      "~/.pi",
+      "~/.config/pi-workspace",
+      "~/.local/state/pi-workspace",
+      "~/.claude",
+      "~/.claude.json",
+      "auth.json",
+      "mcp-auth.json",
+      "mcp.log",
+      ".env",
+      "extensions/safety/canary"
+    ],
+    "allowRead": [
+      "/",
+      ".",
+      "~/.nvm/versions",
+      "~/.npm-global",
+      "~/.local/bin",
+      "~/.local/share/uv/python",
+      "~/.local/share/uv/tools",
+      "~/.bun/bin",
+      "~/.gitconfig",
+      "~/.config/git"
+    ],
+    "allowWrite": ["."],
+    "denyWrite": []
+  }
+}
